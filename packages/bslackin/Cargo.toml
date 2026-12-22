@@ -1,0 +1,29 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "bslackin: Slack from your terminal, for people and agents"
+edition.workspace    = true
+keywords             = ["slack", "cli", "tui", "agents"]
+license.workspace    = true
+name                 = "bslackin"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[[bin]]
+name = "bslackin"
+path = "src/main.rs"
+
+[dependencies]
+bslackin_cli = { workspace = true }
+
+[dev-dependencies]
+bslackin_client = { workspace = true, features = ["testing"] }
+serde_json      = { workspace = true }
+tempfile        = { workspace = true }
+tokio           = { workspace = true, features = ["rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = ["bslackin_cli/fail-on-warnings"]

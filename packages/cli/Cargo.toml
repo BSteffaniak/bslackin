@@ -1,0 +1,37 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The bslackin command line: scriptable Slack commands for people and agents"
+edition.workspace    = true
+keywords             = ["slack", "cli", "agents"]
+license.workspace    = true
+name                 = "bslackin_cli"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+anyhow = { workspace = true }
+bslackin_config = { workspace = true }
+bslackin_engine = { workspace = true }
+bslackin_secrets = { workspace = true }
+clap = { workspace = true }
+pretty_env_logger = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = [
+    "macros",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bslackin_config/fail-on-warnings",
+    "bslackin_engine/fail-on-warnings",
+    "bslackin_secrets/fail-on-warnings",
+]
