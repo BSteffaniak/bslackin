@@ -1,0 +1,37 @@
+[package]
+authors.workspace    = true
+categories           = ["api-bindings"]
+description          = "Slack Web API and Socket Mode client for bslackin"
+edition.workspace    = true
+keywords             = ["slack", "client", "api"]
+license.workspace    = true
+name                 = "bslackin_client"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bslackin_client_models = { workspace = true }
+log                    = { workspace = true }
+serde                  = { workspace = true }
+serde_json             = { workspace = true }
+switchy_http           = { workspace = true, features = ["json", "native", "net-tokio"] }
+switchy_http_wire      = { workspace = true }
+thiserror              = { workspace = true }
+tokio                  = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+bslackin_client = { workspace = true, features = ["testing"] }
+tokio           = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+default = []
+
+# A fake Slack server for tests. Not for production.
+testing = ["switchy_http/server", "tokio/net"]
+
+fail-on-warnings = [
+    "bslackin_client_models/fail-on-warnings",
+    "switchy_http/fail-on-warnings",
+    "switchy_http_wire/fail-on-warnings",
+]
