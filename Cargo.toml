@@ -1,0 +1,75 @@
+[workspace]
+members = [
+    "packages/config",
+    "packages/config/models",
+    "packages/secrets",
+]
+resolver = "3"
+
+[workspace.package]
+authors    = ["Braden Steffaniak"]
+edition    = "2024"
+license    = "MPL-2.0"
+readme     = "README.md"
+repository = "https://github.com/BSteffaniak/bslackin"
+version    = "0.1.0"
+
+[workspace.dependencies]
+# Internal
+bslackin_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
+bslackin_config_models = { version = "0.1.0", default-features = false, path = "packages/config/models" }
+bslackin_secrets       = { version = "0.1.0", default-features = false, path = "packages/secrets" }
+
+# Upstream (git master; Cargo.lock pins revisions)
+sshenv_vault      = { git = "https://github.com/BSteffaniak/sshenv", branch = "master", default-features = false }
+switchy_http      = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
+switchy_http_wire = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
+
+# External
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
+clap = { version = "4.6.10", default-features = false, features = [
+    "color",
+    "derive",
+    "env",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
+dirs = { version = "7.0.0", default-features = false }
+getrandom = { version = "0.3.4", default-features = false }
+keyring = { version = "4.2.0", default-features = true }
+log = { version = "0.4.35", default-features = false }
+pretty_env_logger = { version = "0.6.0", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = [
+    "derive",
+    "std",
+] }
+serde_json = { version = "1.0.154", default-features = false, features = [
+    "std",
+] }
+sha2 = { version = "0.10.9", default-features = false }
+tempfile = { version = "3.27.0", default-features = false }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+time = { version = "0.3.55", default-features = false, features = [
+    "formatting",
+    "macros",
+    "parsing",
+    "std",
+] }
+tokio = { version = "1.54.1", default-features = false }
+toml = { version = "1.2.3", default-features = false, features = [
+    "display",
+    "parse",
+    "serde",
+    "std",
+] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[profile.release]
+codegen-units = 16
+lto           = false
+opt-level     = 3
+strip         = "symbols"

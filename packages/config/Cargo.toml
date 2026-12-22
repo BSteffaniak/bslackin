@@ -1,0 +1,25 @@
+[package]
+authors.workspace    = true
+categories           = ["config"]
+description          = "Loads and saves the bslackin configuration file"
+edition.workspace    = true
+keywords             = ["slack", "config"]
+license.workspace    = true
+name                 = "bslackin_config"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bslackin_config_models = { workspace = true }
+dirs                   = { workspace = true }
+thiserror              = { workspace = true }
+toml                   = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = ["bslackin_config_models/fail-on-warnings"]
