@@ -1,0 +1,45 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Slack operations, write policy and sign-in shared by every bslackin surface"
+edition.workspace    = true
+keywords             = ["slack", "engine"]
+license.workspace    = true
+name                 = "bslackin_engine"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+base64 = { workspace = true }
+bslackin_client = { workspace = true }
+bslackin_config = { workspace = true }
+bslackin_secrets = { workspace = true }
+getrandom = { workspace = true, features = ["std"] }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = [
+    "io-util",
+    "macros",
+    "net",
+    "sync",
+    "time",
+] }
+
+[dev-dependencies]
+bslackin_client = { workspace = true, features = ["testing"] }
+tempfile        = { workspace = true }
+tokio           = { workspace = true, features = ["rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bslackin_client/fail-on-warnings",
+    "bslackin_config/fail-on-warnings",
+    "bslackin_secrets/fail-on-warnings",
+]

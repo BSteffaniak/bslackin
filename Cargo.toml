@@ -4,6 +4,7 @@ members = [
     "packages/client/models",
     "packages/config",
     "packages/config/models",
+    "packages/engine",
     "packages/secrets",
 ]
 resolver = "3"
@@ -22,6 +23,7 @@ bslackin_client        = { version = "0.1.0", default-features = false, path = "
 bslackin_client_models = { version = "0.1.0", default-features = false, path = "packages/client/models" }
 bslackin_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
 bslackin_config_models = { version = "0.1.0", default-features = false, path = "packages/config/models" }
+bslackin_engine        = { version = "0.1.0", default-features = false, path = "packages/engine" }
 bslackin_secrets       = { version = "0.1.0", default-features = false, path = "packages/secrets" }
 
 # Upstream (git master; Cargo.lock pins revisions)

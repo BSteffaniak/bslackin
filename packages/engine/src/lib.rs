@@ -1,0 +1,39 @@
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::multiple_crate_versions)]
+
+//! What bslackin does, shared by every surface (CLI, TUI, MCP, plugin).
+//!
+//! A [`Session`] is one signed-in profile. Reads are methods on it; every
+//! write is a [`Write`] passed to [`Session::write`], which is the only place
+//! that posts to Slack and therefore the only place the policy is enforced.
+
+mod auth;
+mod directory;
+mod error;
+mod live;
+pub mod login;
+pub mod policy;
+mod read;
+mod session;
+mod target;
+pub mod text;
+mod view;
+mod write;
+
+pub use error::{EngineError, ErrorKind};
+pub use live::{ListenOptions, LiveEvent, LiveSource, LiveUpdate};
+pub use read::{ChannelFilter, HistoryOptions, UnreadOptions};
+pub use session::{Caller, Paths, Session, SessionOptions};
+pub use target::{MessageAt, Place, Target};
+pub use view::{
+    ChannelView, FileView, HistoryView, MessageView, ReactionView, SearchView, UnreadChannel,
+    UnreadView, UserView,
+};
+pub use write::{Write, WriteOptions, WriteResult};
+
+/// Seconds since the Unix epoch.
+#[must_use]
+pub fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
