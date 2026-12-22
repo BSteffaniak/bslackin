@@ -1,0 +1,43 @@
+[advisories]
+db-path = "~/.cargo/advisory-db"
+# All three come from `age`, which sshenv_vault uses to encrypt the optional
+# token vault. Its version requirements preclude fixed releases; revisit when
+# `age` is bumped.
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "timing leak; keys are only used locally to open the user's own vault, so there is no remote oracle" },
+    { id = "RUSTSEC-2026-0387", reason = "timing leak; as above" },
+    { id = "RUSTSEC-2026-0620", reason = "4.x only selects the affected AVX-512 backend on nightly compilers; the flake pins stable" },
+]
+version = 2
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",            # webpki-root-certs (Mozilla root CA data, via reqwest/rustls)
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+version = 2
+
+[bans]
+multiple-versions = "warn"
+wildcards         = "allow"
+
+[sources]
+allow-registry   = ["https://github.com/rust-lang/crates.io-index"]
+unknown-git      = "deny"
+unknown-registry = "deny"
+# sshenv and switchy follow their master branches until they are
+# consumed from crates.io.
+allow-git = [
+    "https://github.com/BSteffaniak/sshenv",
+    "https://github.com/MoosicBox/MoosicBox",
+]
