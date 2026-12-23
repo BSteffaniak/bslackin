@@ -122,7 +122,10 @@ fn the_instructions_name_real_tools() {
         &rest[..end.unwrap_or(rest.len())]
     });
     for name in named.filter(|name| *name != "slack") {
-        assert!(tools.iter().any(|t| t.name == format!("bslackin.{name}")), "{name}");
+        assert!(
+            tools.iter().any(|t| t.name == format!("bslackin.{name}")),
+            "{name}"
+        );
     }
 }
 
