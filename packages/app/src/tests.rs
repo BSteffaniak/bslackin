@@ -140,6 +140,8 @@ impl World {
         });
         options.base = fake.base();
         options.caller = Caller::Interactive;
+        // The hint about live updates covers the composer for a while.
+        std::fs::write(dir.path().join("tui.toml"), "live_hint = true\n").unwrap();
         let session =
             Session::with_store("work", &Profile::default(), Arc::new(store), options).unwrap();
         let app = App::new(Launch {
@@ -425,6 +427,16 @@ fn reactions_toggle_with_a_click() {
         .picture("react");
     w.key("enter").calls("reactions.add", 1);
     assert_eq!(w.fake.calls_to("reactions.add")[0].args["name"], "rocket");
+}
+
+#[test]
+fn polling_is_explained_once() {
+    let mut world = World::open();
+    world.sees("polling").lacks("login --app-token");
+    world.app_mut().store.file.live_hint = false;
+    world.ui.push_message(Msg::LiveEnded("no token".to_owned()));
+    world.sees("login --app-token").picture("polling");
+    assert!(world.app().store.file.live_hint);
 }
 
 #[test]

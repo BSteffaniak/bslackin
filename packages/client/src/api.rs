@@ -539,5 +539,6 @@ pub async fn oauth_access(base: &str, args: &[(&str, &str)]) -> Result<OAuthToke
         access_token: access_token.to_owned(),
         refresh_token: source["refresh_token"].as_str().map(str::to_owned),
         expires_in: source["expires_in"].as_i64(),
+        app_id: value["app_id"].as_str().map(str::to_owned),
     })
 }

@@ -74,6 +74,18 @@ pub async fn listen(
     }
 }
 
+/// Whether Slack accepts an app-level token for live events.
+///
+/// # Errors
+///
+/// * [`ClientError`] if Slack refuses it or cannot be reached
+pub async fn check(base: &str, app_token: &str) -> Result<(), ClientError> {
+    Http::new(base)?
+        .call("apps.connections.open", Some(app_token), &[])
+        .await
+        .map(drop)
+}
+
 /// One connection, until it ends. Returns why.
 async fn session(
     http: &Http,

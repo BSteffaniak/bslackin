@@ -187,6 +187,15 @@ impl App {
             Msg::LiveEnded(why) => {
                 log::info!("no live events: {why}");
                 self.live = Live::Polling;
+                let no_token = matches!(self.session.app_token(), Ok(None));
+                if no_token && !self.store.file.live_hint {
+                    self.store.change(|file| file.live_hint = true);
+                    self.toast(
+                        Tone::Info,
+                        "Checking for messages every few seconds. For live updates, run \
+                         `bslackin login --app-token`",
+                    );
+                }
                 Update::redraw()
             }
             Msg::Picture(url, picture) => {

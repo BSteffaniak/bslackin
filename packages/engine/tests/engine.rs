@@ -442,7 +442,7 @@ async fn browser_sign_in_ignores_strangers_and_needs_no_client_secret() {
     let fake = FakeSlack::start().await;
     fake.on(
         "oauth.v2.access",
-        json!({ "authed_user": { "access_token": "xoxp-new" } }),
+        json!({ "app_id": "A1", "authed_user": { "access_token": "xoxp-new" } }),
     );
     fake.on("auth.test", json!({ "user_id": ME }));
     let sign_in = SignIn::new("12.34").unwrap();
@@ -472,6 +472,7 @@ async fn browser_sign_in_ignores_strangers_and_needs_no_client_secret() {
     let (code, ()) = tokio::join!(callback.wait(&sign_in), browser);
     let tokens = sign_in.finish(&fake.base(), &code.unwrap()).await.unwrap();
     assert_eq!(tokens.identity(&fake.base()).await.unwrap().user_id, ME);
+    assert_eq!(tokens.app_id(), Some("A1"));
     let exchange = &fake.calls_to("oauth.v2.access")[0];
     assert_eq!(exchange.args["code"], "good");
     assert!(exchange.args.contains_key("code_verifier"));
@@ -480,4 +481,39 @@ async fn browser_sign_in_ignores_strangers_and_needs_no_client_secret() {
         fake.calls_to("auth.test")[0].token.as_deref(),
         Some("xoxp-new")
     );
+}
+
+#[tokio::test]
+async fn an_app_token_is_saved_only_when_slack_accepts_it() {
+    use bslackin_engine::login::{app_settings_url, save_app_token};
+    let fake = FakeSlack::start().await;
+    let store = MemoryStore::default();
+    let saved = || store.get("work", SecretKind::App).unwrap().is_some();
+    assert!(
+        save_app_token(&fake.base(), &store, "work", "xoxp-1")
+            .await
+            .is_err()
+    );
+    assert!(fake.calls().is_empty(), "a wrong kind of token is not sent");
+    // Refused, then accepted.
+    fake.fail("apps.connections.open", "missing_scope");
+    fake.on("apps.connections.open", json!({ "url": "wss://x.example" }));
+    assert!(
+        save_app_token(&fake.base(), &store, "work", "xapp-1")
+            .await
+            .is_err()
+    );
+    assert!(!saved());
+    save_app_token(&fake.base(), &store, "work", " xapp-1 ")
+        .await
+        .unwrap();
+    assert!(saved());
+
+    assert_eq!(
+        app_settings_url(Some("A1")),
+        "https://api.slack.com/apps/A1/general"
+    );
+    for unknown in [None, Some(""), Some("../evil")] {
+        assert_eq!(app_settings_url(unknown), "https://api.slack.com/apps");
+    }
 }

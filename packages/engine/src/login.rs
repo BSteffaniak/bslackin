@@ -198,13 +198,20 @@ impl SignIn {
             ],
         )
         .await?;
-        Ok(Tokens(StoredToken::from_oauth(tokens)))
+        let app_id = tokens.app_id.clone();
+        Ok(Tokens {
+            token: StoredToken::from_oauth(tokens),
+            app_id,
+        })
     }
 }
 
 /// Tokens from a sign-in, not yet saved.
 #[derive(Clone)]
-pub struct Tokens(StoredToken);
+pub struct Tokens {
+    token: StoredToken,
+    app_id: Option<String>,
+}
 
 impl std::fmt::Debug for Tokens {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -221,12 +228,21 @@ impl Tokens {
     pub fn pasted(token: &str) -> Result<Self, EngineError> {
         let token = token.trim();
         if token.starts_with("xoxp-") || token.starts_with("xoxe.xoxp-") {
-            Ok(Self(StoredToken::parse(token)))
+            Ok(Self {
+                token: StoredToken::parse(token),
+                app_id: None,
+            })
         } else {
             Err(EngineError::Invalid(
                 "that is not a User OAuth Token (they start with xoxp-)".to_owned(),
             ))
         }
+    }
+
+    /// The app they were issued to, when Slack said.
+    #[must_use]
+    pub fn app_id(&self) -> Option<&str> {
+        self.app_id.as_deref()
     }
 
     /// Ask Slack whose they are, which also proves they work.
@@ -235,7 +251,7 @@ impl Tokens {
     ///
     /// * [`EngineError::Client`] if Slack refuses them
     pub async fn identity(&self, base: &str) -> Result<Identity, EngineError> {
-        let token = StaticToken::new(self.0.access_token.clone());
+        let token = StaticToken::new(self.token.access_token.clone());
         Ok(SlackClient::new(base, Arc::new(token))?.identity().await?)
     }
 
@@ -250,19 +266,32 @@ impl Tokens {
         profile: &str,
         paths: &Paths,
     ) -> Result<(), EngineError> {
-        store.set(profile, SecretKind::User, &self.0.to_secret())?;
+        store.set(profile, SecretKind::User, &self.token.to_secret())?;
         let _ = std::fs::remove_file(paths.directory(&key(profile)));
         Ok(())
     }
 }
 
-/// Save an app-level token.
+/// Where to generate an app-level token: the app's settings, or the list of
+/// apps when the app is not known.
+#[must_use]
+pub fn app_settings_url(app_id: Option<&str>) -> String {
+    let known = app_id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    known.map_or_else(
+        || "https://api.slack.com/apps".to_owned(),
+        |id| format!("https://api.slack.com/apps/{id}/general"),
+    )
+}
+
+/// Save an app-level token once Slack has accepted it.
 ///
 /// # Errors
 ///
 /// * [`EngineError::Invalid`] if it is not one
+/// * [`EngineError::Client`] if Slack refuses it
 /// * [`EngineError::Secret`] if the store fails
-pub fn save_app_token(
+pub async fn save_app_token(
+    base: &str,
     store: &dyn SecretStore,
     profile: &str,
     token: &str,
@@ -273,6 +302,7 @@ pub fn save_app_token(
             "that is not an app-level token (they start with xapp-)".to_owned(),
         ));
     }
+    bslackin_client::socket::check(base, token).await?;
     Ok(store.set(profile, SecretKind::App, &Secret::new(token))?)
 }
 

@@ -131,7 +131,7 @@ fn top_bar(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let (dot, label, tone) = match &app.live {
         Live::Connecting => ("○", "connecting", Tone::Muted),
         Live::On(LiveSource::Socket) => ("●", "live", Tone::Success),
-        Live::On(LiveSource::Polling) | Live::Polling => ("●", "every 5s", Tone::Info),
+        Live::On(LiveSource::Polling) | Live::Polling => ("●", "polling", Tone::Info),
         Live::Lost => ("○", "reconnecting", Tone::Warning),
     };
     let unread = app

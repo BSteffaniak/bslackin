@@ -19,6 +19,9 @@ pub struct StateFile {
     /// The assistant's model, as `provider/model`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The hint about live updates was shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub live_hint: bool,
     /// Per profile.
     pub profiles: BTreeMap<String, Remembered>,
     /// The panes.

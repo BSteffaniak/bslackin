@@ -214,6 +214,8 @@ pub struct OAuthTokens {
     pub refresh_token: Option<String>,
     /// Seconds until expiry, when rotating.
     pub expires_in: Option<i64>,
+    /// The app they were issued to.
+    pub app_id: Option<String>,
 }
 
 impl std::fmt::Debug for OAuthTokens {

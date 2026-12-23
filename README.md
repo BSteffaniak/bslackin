@@ -39,7 +39,9 @@ After that, teammates need one command. The client ID is not a secret:
 bslackin login --client-id 1234567890.1234567890
 ```
 
-Over SSH, add `--no-browser`. For live events, also run
+Over SSH, add `--no-browser`. After creating the app, sign-in also walks you
+through the app-level token that live updates need; Slack only gives it out on
+the app's settings page. Without it bslackin polls. Add it later with
 `bslackin login --app-token`. That token carries the events of everyone who
 uses the app, so keep it to yourself.
 
