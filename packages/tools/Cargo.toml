@@ -1,0 +1,29 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Slack tools for models, shared by the assistant, MCP and the bcode plugin"
+edition.workspace    = true
+keywords             = ["slack", "agents"]
+license.workspace    = true
+name                 = "bslackin_tools"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bslackin_engine = { workspace = true }
+schemars        = { workspace = true }
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+
+[dev-dependencies]
+bslackin_client  = { workspace = true, features = ["testing"] }
+bslackin_config  = { workspace = true }
+bslackin_secrets = { workspace = true }
+tempfile         = { workspace = true }
+tokio            = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = ["bslackin_engine/fail-on-warnings"]

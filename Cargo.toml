@@ -7,7 +7,9 @@ members = [
     "packages/config",
     "packages/config/models",
     "packages/engine",
+    "packages/mcp",
     "packages/secrets",
+    "packages/tools",
 ]
 resolver = "3"
 
@@ -27,7 +29,9 @@ bslackin_client_models    = { version = "0.1.0", default-features = false, path 
 bslackin_config           = { version = "0.1.0", default-features = false, path = "packages/config" }
 bslackin_config_models    = { version = "0.1.0", default-features = false, path = "packages/config/models" }
 bslackin_engine           = { version = "0.1.0", default-features = false, path = "packages/engine" }
+bslackin_mcp              = { version = "0.1.0", default-features = false, path = "packages/mcp" }
 bslackin_secrets          = { version = "0.1.0", default-features = false, path = "packages/secrets" }
+bslackin_tools            = { version = "0.1.0", default-features = false, path = "packages/tools" }
 
 # Upstream (git master; Cargo.lock pins revisions)
 bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
