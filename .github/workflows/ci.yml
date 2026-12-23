@@ -38,6 +38,12 @@ jobs:
         run: nix develop -c cargo machete --with-metadata
       - name: cargo clippy
         run: nix develop -c cargo clippy --workspace --all-targets -- -D warnings
+      # The workspace build switches on Bcode's features everywhere, which
+      # hides what a smaller build is missing.
+      - name: cargo clippy (smaller builds)
+        run: |
+          nix develop -c cargo clippy -p bslackin --no-default-features -- -D warnings
+          nix develop -c cargo clippy -p bslackin --no-default-features --features tui -- -D warnings
 
   # Separate so new advisories do not hide lint or test results.
   deny:

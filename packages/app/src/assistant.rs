@@ -160,8 +160,8 @@ mod backend {
     use super::Request;
 
     /// Never made: this build has no assistant.
-    #[derive(Debug, Clone, Copy)]
-    pub enum Backend {}
+    #[derive(Debug, Clone)]
+    pub struct Backend(std::convert::Infallible);
 
     const NONE: &str = "This bslackin was built without the assistant";
 
@@ -177,7 +177,7 @@ mod backend {
         _models: Vec<ModelChoice>,
         _request: Request,
     ) -> Result<(), String> {
-        match backend {}
+        match backend.0 {}
     }
 }
 
