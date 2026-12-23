@@ -1,0 +1,18 @@
+id      = "bslackin.slack"
+name    = "Slack"
+version = "0.1.0"
+
+[[services]]
+class        = "tool_execution"
+description  = "Read and write Slack as the signed-in user"
+interface_id = "tool/v2"
+name         = "Slack Tools"
+
+[concurrency]
+max  = 4
+type = "limited"
+
+[runtime]
+abi_version = 5
+library     = "libbslackin_bcode_plugin.dylib"
+type        = "native"

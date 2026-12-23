@@ -1,0 +1,38 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Slack tools for Bcode"
+edition.workspace    = true
+keywords             = ["slack", "bcode", "plugin"]
+license.workspace    = true
+name                 = "bslackin_bcode_plugin"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+bcode_plugin_sdk = { workspace = true }
+bcode_tool       = { workspace = true }
+bslackin_config  = { workspace = true }
+bslackin_engine  = { workspace = true }
+bslackin_tools   = { workspace = true }
+serde_json       = { workspace = true }
+tokio            = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[features]
+# Packaging roles: Bcode's packager builds one component with one of them;
+# workspace builds never select them.
+default          = []
+dynamic-backend  = []
+dynamic-frontend = []
+
+fail-on-warnings = [
+    "bcode_plugin_sdk/fail-on-warnings",
+    "bcode_tool/fail-on-warnings",
+    "bslackin_config/fail-on-warnings",
+    "bslackin_engine/fail-on-warnings",
+    "bslackin_tools/fail-on-warnings",
+]
