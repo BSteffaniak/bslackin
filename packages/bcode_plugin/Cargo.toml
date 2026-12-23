@@ -16,6 +16,7 @@ crate-type = ["rlib"]
 [dependencies]
 bcode_plugin_sdk = { workspace = true }
 bcode_tool       = { workspace = true }
+bmux_plugin_sdk  = { workspace = true, optional = true }
 bslackin_config  = { workspace = true }
 bslackin_engine  = { workspace = true }
 bslackin_tools   = { workspace = true }
@@ -25,14 +26,20 @@ tokio            = { workspace = true, features = ["macros", "rt-multi-thread", 
 [features]
 # Packaging roles: Bcode's packager builds one component with one of them;
 # workspace builds never select them.
-default          = []
-dynamic-backend  = []
+default = []
+# The HTTP client needs Tokio, so the plugin brings its own runtime.
+dynamic-backend  = ["bmux_plugin_sdk/dylib-tokio", "dep:bmux_plugin_sdk"]
 dynamic-frontend = []
 
 fail-on-warnings = [
     "bcode_plugin_sdk/fail-on-warnings",
     "bcode_tool/fail-on-warnings",
+    "bmux_plugin_sdk?/fail-on-warnings",
     "bslackin_config/fail-on-warnings",
     "bslackin_engine/fail-on-warnings",
     "bslackin_tools/fail-on-warnings",
 ]
+
+[package.metadata.cargo-machete]
+# Only for its feature.
+ignored = ["bmux_plugin_sdk"]

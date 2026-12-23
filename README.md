@@ -117,6 +117,14 @@ The Bcode plugin is `packages/bcode_plugin`. From a Bcode checkout:
 scripts/stage-plugin.py ../bslackin/packages/bcode_plugin ~/.config/bcode/plugins --release
 ```
 
+Reading works right away. Bcode keeps a plugin's writing tools off until you
+enable them in `bcode.toml`, and then asks before each one:
+
+```toml
+[agent.build.tools]
+"slack.write" = true
+```
+
 **Agents can only read until you say otherwise.** The policy applies to every
 command, the MCP server and the Bcode plugin, but not to the terminal UI:
 

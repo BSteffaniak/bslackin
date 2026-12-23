@@ -88,6 +88,34 @@ impl SessionOptions {
             base: SLACK_API.to_owned(),
         }
     }
+
+    /// As [`SessionOptions::new`], with the standard paths. Tests point it at
+    /// a fake Slack on this machine with `BSLACKIN_API_URL`; any other address
+    /// is refused, since the token would go there.
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError::Config`] if there is no home directory
+    /// * [`EngineError::Invalid`] if the address is not on this machine
+    pub fn standard() -> Result<Self, EngineError> {
+        let mut options = Self::new(Paths::standard()?);
+        if let Ok(url) = std::env::var("BSLACKIN_API_URL") {
+            if !is_local_api(&url) {
+                return Err(EngineError::Invalid(
+                    "BSLACKIN_API_URL is for tests and must be http://127.0.0.1:<port>/api"
+                        .to_owned(),
+                ));
+            }
+            options.base = url;
+        }
+        Ok(options)
+    }
+}
+
+fn is_local_api(url: &str) -> bool {
+    url.strip_prefix("http://127.0.0.1:")
+        .and_then(|rest| rest.strip_suffix("/api"))
+        .is_some_and(|port| port.parse::<u16>().is_ok())
 }
 
 /// A signed-in profile.
@@ -501,5 +529,20 @@ impl Session {
             .collect();
         drop(directory);
         Ok(views)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_token_can_only_be_sent_to_this_machine() {
+        assert!(super::is_local_api("http://127.0.0.1:80/api"));
+        for url in [
+            "https://evil.example/api",
+            "http://127.0.0.1:80@evil.example/api",
+            "http://127.0.0.1.evil.example/api",
+        ] {
+            assert!(!super::is_local_api(url), "{url}");
+        }
     }
 }

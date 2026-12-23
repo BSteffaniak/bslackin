@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use bslackin_config::Config;
 use bslackin_engine::{
-    ChannelFilter, EngineError, HistoryOptions, ListenOptions, LiveUpdate, Paths, Place, Session,
+    ChannelFilter, EngineError, HistoryOptions, ListenOptions, LiveUpdate, Place, Session,
     SessionOptions, Target, UnreadOptions, Write, WriteOptions, login, now, when,
 };
 use serde_json::json;
@@ -30,28 +30,11 @@ impl Context {
     }
 }
 
-/// Tests point the binary at a fake Slack on this machine; anything else is
-/// refused, since the token would go there.
-fn local_api(url: &str) -> bool {
-    url.strip_prefix("http://127.0.0.1:")
-        .and_then(|rest| rest.strip_suffix("/api"))
-        .is_some_and(|port| port.parse::<u16>().is_ok())
-}
-
 #[allow(clippy::future_not_send)] // the terminal UI stays on one thread
 pub async fn dispatch(cli: Cli) -> Result<()> {
     let config = bslackin_config::load()?;
-    let mut options = SessionOptions::new(Paths::standard()?);
+    let mut options = SessionOptions::standard()?;
     options.profile = cli.profile;
-    if let Ok(url) = std::env::var("BSLACKIN_API_URL") {
-        if !local_api(&url) {
-            return Err(EngineError::Invalid(
-                "BSLACKIN_API_URL is for tests and must be http://127.0.0.1:<port>/api".to_owned(),
-            )
-            .into());
-        }
-        options.base = url;
-    }
     let context = Context {
         config,
         options,
@@ -480,17 +463,5 @@ mod tests {
     #[test]
     fn the_arguments_are_consistent() {
         crate::Cli::command().debug_assert();
-    }
-
-    #[test]
-    fn the_token_can_only_be_sent_to_this_machine() {
-        assert!(super::local_api("http://127.0.0.1:80/api"));
-        for url in [
-            "https://evil.example/api",
-            "http://127.0.0.1:80@evil.example/api",
-            "http://127.0.0.1.evil.example/api",
-        ] {
-            assert!(!super::local_api(url), "{url}");
-        }
     }
 }

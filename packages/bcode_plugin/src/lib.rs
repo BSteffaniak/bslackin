@@ -10,12 +10,16 @@
 
 use bcode_plugin_sdk::prelude::*;
 use bcode_tool::{ToolDefinition, ToolInvocationRequest, ToolInvocationResponse, ToolList};
-use bslackin_engine::{Paths, Session, SessionOptions};
+use bslackin_engine::{Session, SessionOptions};
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
 /// The namespace of the tools in Bcode.
 const PREFIX: &str = "slack.";
+
+/// Bcode offers a plugin's writing tools to an agent only when the user enables
+/// them; this name enables all of them at once.
+const WRITES: &str = "slack.write";
 
 /// The plugin.
 pub struct SlackPlugin {
@@ -62,9 +66,14 @@ fn policy(
         .and_then(bslackin_tools::spec)
         .is_some_and(|spec| spec.read_only);
     let operation = if read_only { ReadOnly } else { Mutating };
-    Ok(bcode_plugin_sdk::ToolPolicyPreparation::new(
-        !read_only, operation,
-    ))
+    let policy = bcode_plugin_sdk::ToolPolicyPreparation::new(!read_only, operation);
+    if read_only {
+        return Ok(policy);
+    }
+    Ok(policy.with_identity(bcode_plugin_sdk::ToolPolicyIdentity {
+        aliases: vec![WRITES.to_owned()],
+        ..Default::default()
+    }))
 }
 
 const fn respond(output: String, is_error: bool) -> ToolInvocationResponse {
@@ -81,7 +90,7 @@ const fn respond(output: String, is_error: bool) -> ToolInvocationResponse {
 /// without restarting Bcode.
 async fn call(name: &str, arguments: Value) -> Result<String, String> {
     let config = bslackin_config::load().map_err(|e| e.to_string())?;
-    let mut options = SessionOptions::new(Paths::standard().map_err(|e| e.to_string())?);
+    let mut options = SessionOptions::standard().map_err(|e| e.to_string())?;
     options.profile = std::env::var("BSLACKIN_PROFILE").ok();
     let session = Session::open(&config, &options).map_err(|e| e.to_string())?;
     bslackin_tools::invoke(&session, name, arguments)
