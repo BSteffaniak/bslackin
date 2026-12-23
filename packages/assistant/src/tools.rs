@@ -5,23 +5,14 @@
 
 use std::sync::Arc;
 
-use bcode_session_bridge::models::{
-    HOST_CONFIRMED_PROTOCOL_VERSION, ToolDescriptor, ToolOutcome, ToolPolicy,
-};
-use bslackin_assistant_models::{AssistantEvent, HostQuery, HostRequest};
+use bcode_session_bridge_assistant::tools::schema;
+use bcode_session_bridge_assistant::{Host, ToolError, ToolSpec, Tools};
+use bslackin_assistant_models::HostQuery;
 use bslackin_engine::Session;
-use bslackin_tools::{Call, SPECS, ToolError, ToolSpec};
+use bslackin_tools::{Call, SPECS};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
-
-/// The namespace of the tools in Bcode.
-pub const TOOL_PREFIX: &str = "bslackin.";
-/// Longest a read may take.
-const READ_DEADLINE_MS: u32 = 2 * 60 * 1000;
-/// Longest a write may take: it waits for the user.
-const WRITE_DEADLINE_MS: u32 = 10 * 60 * 1000;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -43,10 +34,6 @@ struct Draft {
 /// The schema of a tool without input.
 fn nothing() -> Value {
     json!({ "type": "object", "properties": {}, "additionalProperties": false })
-}
-
-fn schema<T: JsonSchema>() -> Value {
-    serde_json::to_value(schemars::schema_for!(T)).unwrap_or_else(|_| json!({ "type": "object" }))
 }
 
 const APP_SPECS: [ToolSpec; 3] = [
@@ -71,126 +58,71 @@ const APP_SPECS: [ToolSpec; 3] = [
     },
 ];
 
-/// The tools for a bridge that negotiated `version`.
-///
-/// Writes are confirmed in bslackin's own dialog, so a Bcode that knows
-/// host-confirmed tools does not ask as well.
-#[must_use]
-pub fn descriptors(version: u32) -> Vec<ToolDescriptor> {
-    let write = if version >= HOST_CONFIRMED_PROTOCOL_VERSION {
-        ToolPolicy::HostConfirmed
-    } else {
-        ToolPolicy::Mutating
-    };
-    SPECS
-        .iter()
-        .chain(&APP_SPECS)
-        .map(|spec| ToolDescriptor {
-            name: format!("{TOOL_PREFIX}{}", spec.name),
-            description: spec.description.to_owned(),
-            input_schema: (spec.schema)(),
-            policy: if spec.read_only {
-                ToolPolicy::ReadOnly
-            } else {
-                write
-            },
-            max_duration_ms: if spec.read_only {
-                READ_DEADLINE_MS
-            } else {
-                WRITE_DEADLINE_MS
-            },
-        })
-        .collect()
-}
-
-/// What the tools need. Cloning shares it.
+/// What the assistant can do in Slack. Cloning shares it.
 #[derive(Debug, Clone)]
-pub struct ToolEnv {
+pub struct SlackTools {
     session: Arc<Session>,
-    events: mpsc::UnboundedSender<AssistantEvent>,
+    host: Host<HostQuery>,
 }
 
-impl ToolEnv {
-    /// Tools reading `session` and asking the app through `events`.
+impl SlackTools {
+    /// Tools reading `session` and asking the app through `host`.
     #[must_use]
-    pub const fn new(session: Arc<Session>, events: mpsc::UnboundedSender<AssistantEvent>) -> Self {
-        Self { session, events }
-    }
-
-    /// The signed-in profile.
-    #[must_use]
-    pub fn session(&self) -> &Session {
-        &self.session
-    }
-
-    async fn host(&self, query: HostQuery) -> Result<Value, ToolError> {
-        let gone = || ToolError {
-            code: "unavailable".to_owned(),
-            message: "bslackin did not answer".to_owned(),
-        };
-        let (reply, answer) = oneshot::channel();
-        self.events
-            .send(AssistantEvent::Host(HostRequest { query, reply }))
-            .map_err(|_| gone())?;
-        answer
-            .await
-            .map_err(|_| gone())?
-            .map_err(|message| ToolError {
-                code: "declined".to_owned(),
-                message,
-            })
+    pub const fn new(session: Arc<Session>, host: Host<HostQuery>) -> Self {
+        Self { session, host }
     }
 }
 
 fn input<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
-    serde_json::from_value(arguments).map_err(|e| ToolError {
-        code: "invalid".to_owned(),
-        message: e.to_string(),
-    })
+    serde_json::from_value(arguments).map_err(|e| ToolError::new("invalid", e.to_string()))
 }
 
-async fn call(env: &ToolEnv, name: &str, arguments: Value) -> Result<Value, ToolError> {
-    match name {
-        "read_screen" => env.host(HostQuery::Screen).await,
-        "open" => {
-            let Open { target } = input(arguments)?;
-            env.host(HostQuery::Open(target)).await
-        }
-        "draft" => {
-            let Draft { text, target } = input(arguments)?;
-            env.host(HostQuery::Draft { target, text }).await
-        }
-        _ => match bslackin_tools::prepare(&env.session, name, arguments).await? {
-            Call::Answer(value) => Ok(value),
-            // The user's answer in the app is the only confirmation, whatever
-            // the model claims in its options.
-            Call::Write(write, _) => env.host(HostQuery::Act(Box::new(write))).await,
-        },
+impl Tools for SlackTools {
+    type Query = HostQuery;
+
+    fn specs(&self) -> Vec<ToolSpec> {
+        let slack = SPECS.iter().map(|spec| ToolSpec {
+            name: spec.name,
+            description: spec.description,
+            read_only: spec.read_only,
+            schema: spec.schema,
+        });
+        slack.chain(APP_SPECS).collect()
     }
-}
 
-/// Answer a tool call.
-pub async fn invoke(env: &ToolEnv, tool_name: &str, arguments: &str) -> ToolOutcome {
-    let name = tool_name.strip_prefix(TOOL_PREFIX).unwrap_or(tool_name);
-    let arguments = if arguments.trim().is_empty() {
-        Ok(json!({}))
-    } else {
-        serde_json::from_str(arguments).map_err(|e| ToolError {
-            code: "invalid".to_owned(),
-            message: e.to_string(),
-        })
-    };
-    let result = match arguments {
-        Ok(arguments) => call(env, name, arguments).await,
-        Err(e) => Err(e),
-    };
-    match result {
-        Ok(value) => ToolOutcome::Completed {
-            content: bslackin_tools::render(&value),
-        },
-        Err(error) => ToolOutcome::Failed {
-            code: error.code,
-            message: error.message,
-        },
+    async fn call(&self, name: &str, arguments: Value) -> Result<Value, ToolError> {
+        match name {
+            "read_screen" => self.host.ask(HostQuery::Screen).await,
+            "open" => {
+                let Open { target } = input(arguments)?;
+                self.host.ask(HostQuery::Open(target)).await
+            }
+            "draft" => {
+                let Draft { text, target } = input(arguments)?;
+                self.host.ask(HostQuery::Draft { target, text }).await
+            }
+            _ => {
+                let call = bslackin_tools::prepare(&self.session, name, arguments)
+                    .await
+                    .map_err(|e| ToolError::new(&e.code, e.message))?;
+                match call {
+                    Call::Answer(value) => Ok(Value::String(bslackin_tools::render(&value))),
+                    // The user's answer in the app is the only confirmation,
+                    // whatever the model claims in its options.
+                    Call::Write(write, _) => self.host.ask(HostQuery::Act(Box::new(write))).await,
+                }
+            }
+        }
+    }
+
+    fn context(&self) -> Option<String> {
+        Some(self.session.profile().to_owned())
+    }
+
+    fn summarize(&self, _name: &str, arguments: &Value) -> Option<String> {
+        ["text", "query", "conversation", "message", "target"]
+            .iter()
+            .find_map(|key| arguments.get(key)?.as_str())
+            .map(str::to_owned)
     }
 }

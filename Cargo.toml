@@ -45,30 +45,29 @@ bslackin_theme            = { version = "0.1.0", default-features = false, path 
 bslackin_tools            = { version = "0.1.0", default-features = false, path = "packages/tools" }
 
 # Upstream (git master; Cargo.lock pins revisions)
-bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_keymap                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_openai_responses        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_plugin_sdk              = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge_embedded = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge_runtime  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_tool                    = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bmux_clipboard                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_color                    = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_feeds                    = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_image                    = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_keyboard                 = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_markdown                 = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_plugin_sdk               = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_syntax_render            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_text_edit                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui                      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui_components           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui_runtime              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-sshenv_vault                  = { git = "https://github.com/BSteffaniak/sshenv", branch = "master", default-features = false }
-switchy_async                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
-switchy_http                  = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
-switchy_http_wire             = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
+bcode_bundled_plugins                 = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_keymap                          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_openai_responses                = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_plugin_sdk                      = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_assistant        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_assistant_models = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_tool                            = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bmux_clipboard                        = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_color                            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_feeds                            = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_image                            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_keyboard                         = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_markdown                         = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin_sdk                       = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_syntax_render                    = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_text_edit                        = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui                              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_components                   = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_runtime                      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+sshenv_vault                          = { git = "https://github.com/BSteffaniak/sshenv", branch = "master", default-features = false }
+switchy_async                         = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
+switchy_http                          = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
+switchy_http_wire                     = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master", default-features = false }
 
 # External
 anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
@@ -160,7 +159,6 @@ bmux_attach_image_protocol   = { git = "https://github.com/BSteffaniak/bmux", br
 bmux_codec                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_color                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_config_composition      = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_fonts                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html                    = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html_models             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html_view               = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }

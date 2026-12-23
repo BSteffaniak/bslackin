@@ -11,12 +11,13 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-bslackin_engine = { workspace = true }
-serde           = { workspace = true }
-serde_json      = { workspace = true }
-tokio           = { workspace = true, features = ["sync"] }
+bcode_session_bridge_assistant_models = { workspace = true }
+bslackin_engine                       = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = ["bslackin_engine/fail-on-warnings"]
+fail-on-warnings = [
+    "bcode_session_bridge_assistant_models/fail-on-warnings",
+    "bslackin_engine/fail-on-warnings",
+]

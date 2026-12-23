@@ -92,7 +92,7 @@ mod backend {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use bslackin_assistant::{Assistant, AssistantOptions};
+    use bslackin_assistant::{Assistant, AssistantOptions, blocks};
     use bslackin_assistant_models::{AssistantEvent, ModelChoice};
     use bslackin_config::Assistant as Config;
     use bslackin_engine::Session;
@@ -114,7 +114,7 @@ mod backend {
         session: Arc<Session>,
         config: Config,
     ) -> Result<(Backend, mpsc::UnboundedReceiver<AssistantEvent>), String> {
-        Assistant::attach(AssistantOptions {
+        bslackin_assistant::attach(AssistantOptions {
             session,
             runtime: config.runtime,
             bcode: config.bcode.as_deref().map(expand),
@@ -135,7 +135,8 @@ mod backend {
                 model,
             } => {
                 let model = models.iter().find(|m| Some(m.id()) == model);
-                backend.submit(&text, &context, model, None).await.map(drop)
+                let context = blocks(&context);
+                backend.submit(&text, context, model, None).await.map(drop)
             }
             Request::Stop => backend.cancel_turn().await,
             Request::Resolve(id, approve) => backend.resolve_permission(&id, approve, false).await,

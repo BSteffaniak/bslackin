@@ -39,7 +39,7 @@ building.
 | `bslackin_tools` | the tools AI clients get: names, schemas, dispatch | speak a protocol |
 | `bslackin_mcp` | the MCP server over stdio | define tools |
 | `bslackin_bcode_plugin` | the same tools as a native Bcode plugin | define tools |
-| `bslackin_assistant(_models)` | the assistant's Bcode bridge | write to Slack: it asks the UI |
+| `bslackin_assistant(_models)` | the assistant's Slack tools and instructions, on `bcode_session_bridge_assistant` | write to Slack: it asks the UI |
 | `bslackin_theme` | colors | know about Slack |
 | `bslackin_app` | the terminal UI | await Slack in `update` or `view` |
 | `bslackin_engine` | sessions, sign-in, lookups, reads, writes, policy, live events | render anything |
