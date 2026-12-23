@@ -8,9 +8,11 @@
 //! results and the errors are JSON.
 
 mod args;
+mod ask;
 mod commands;
 #[cfg(feature = "tui")]
 mod crash;
+mod hub;
 mod output;
 mod setup;
 

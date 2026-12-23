@@ -12,6 +12,7 @@ version.workspace    = true
 
 [dependencies]
 anyhow = { workspace = true }
+bmux_clipboard = { workspace = true, optional = true }
 bslackin_app = { workspace = true, optional = true }
 bslackin_config = { workspace = true }
 bslackin_engine = { workspace = true }
@@ -21,6 +22,7 @@ clap = { workspace = true }
 pretty_env_logger = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+switchy_http = { workspace = true, features = ["net-tokio", "server"] }
 time = { workspace = true }
 tokio = { workspace = true, features = [
     "io-std",
@@ -31,6 +33,9 @@ tokio = { workspace = true, features = [
     "sync",
 ] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, optional = true, features = ["event", "std"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 
@@ -38,7 +43,7 @@ tempfile = { workspace = true }
 default = []
 
 # The terminal UI, opened when no command is given.
-tui = ["dep:bslackin_app"]
+tui = ["dep:bmux_clipboard", "dep:bslackin_app", "dep:rustix"]
 
 # The assistant in the terminal UI, run by an installed Bcode.
 assistant = ["bslackin_app/assistant", "tui"]
@@ -47,6 +52,7 @@ assistant = ["bslackin_app/assistant", "tui"]
 embedded-bcode = ["assistant", "bslackin_app/embedded-bcode"]
 
 fail-on-warnings = [
+    "bmux_clipboard?/fail-on-warnings",
     "bslackin_app?/fail-on-warnings",
     "bslackin_config/fail-on-warnings",
     "bslackin_engine/fail-on-warnings",

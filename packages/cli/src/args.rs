@@ -127,6 +127,19 @@ pub enum Command {
 
     /// Sign in with your browser.
     Login(LoginArgs),
+    /// Sign in with a teammate's join code, then open the terminal UI.
+    Join {
+        /// The code from `bslackin invite`. It is not a secret.
+        code: String,
+        /// How to sign in.
+        #[command(flatten)]
+        how: JoinArgs,
+    },
+    /// Print the command teammates run to join.
+    Invite,
+    /// Share live updates with teammates from a server.
+    #[command(subcommand)]
+    Hub(HubCommand),
     /// Remove a profile and its tokens from this machine.
     Logout {
         /// Also revoke the token at Slack, signing out other machines too.
@@ -323,6 +336,65 @@ pub enum StatusCommand {
         #[command(flatten)]
         write: WriteArgs,
     },
+}
+
+/// Flags of `join`.
+#[derive(Debug, Args)]
+pub struct JoinArgs {
+    /// Do not open a browser: print the address, then paste where it leads
+    /// (over SSH).
+    #[arg(long)]
+    pub no_browser: bool,
+    /// Where to keep tokens.
+    #[arg(long, value_enum)]
+    pub store: Option<Store>,
+}
+
+/// `hub` commands.
+#[derive(Debug, Subcommand)]
+pub enum HubCommand {
+    /// Run the hub. Needs the app-level token in `BSLACKIN_APP_TOKEN`, or in
+    /// the profile.
+    Serve {
+        /// The `https://` address people reach it at.
+        #[arg(long)]
+        url: String,
+        /// Where to listen; a proxy in front adds HTTPS.
+        #[arg(long, default_value = "127.0.0.1:8787")]
+        listen: String,
+        /// Where its data is.
+        #[command(flatten)]
+        place: HubPlace,
+    },
+    /// Get live updates on this computer from a hub.
+    Connect {
+        /// Its `https://` address.
+        url: String,
+    },
+    /// Stop using the hub on this computer.
+    Disconnect,
+    /// On the server: list the computers it lets in.
+    Devices {
+        /// Where its data is.
+        #[command(flatten)]
+        place: HubPlace,
+    },
+    /// On the server: shut out a computer, or all of a person's.
+    Revoke {
+        /// A computer's ID from `hub devices`, or a user ID.
+        id: String,
+        /// Where its data is.
+        #[command(flatten)]
+        place: HubPlace,
+    },
+}
+
+/// Where a hub keeps its data.
+#[derive(Debug, Args)]
+pub struct HubPlace {
+    /// Directory for the list of computers it lets in.
+    #[arg(long, value_name = "DIRECTORY")]
+    pub data: Option<std::path::PathBuf>,
 }
 
 /// `login`.

@@ -139,3 +139,41 @@ async fn a_shared_files_name_cannot_choose_the_folder() {
     let again = world.run(&["files", "get", "F1", "-o", target]).await;
     assert!(!again.status.success());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_join_code_carries_the_app_and_the_hub() {
+    let world = World::new("").await;
+    let output = world.run(&["invite"]).await;
+    assert_eq!(output.status.code(), Some(2), "signed in without an app");
+    let config = "[profiles.ci]\nsecret-store = \"env\"\nclient-id = \"123.456\"\nhub = \"https://hub.example.com\"\n";
+    std::fs::write(world.dir.path().join("config.toml"), config).unwrap();
+    let output = world.run(&["invite", "--json"]).await;
+    let invite = parse(&output.stdout);
+    let code = invite["code"].as_str().unwrap();
+    assert_eq!(invite["command"], format!("bslackin join {code}"));
+    let output = world.run(&["join", "nonsense"]).await;
+    assert_eq!(output.status.code(), Some(2));
+    let output = world
+        .run(&["hub", "connect", "https://hub.example.com"])
+        .await;
+    assert_eq!(output.status.code(), Some(4), "takes a person");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hub_needs_a_token_that_can_ask_who_sees_what() {
+    let world = World::new("").await;
+    let serve = [
+        "hub",
+        "serve",
+        "--url",
+        "https://hub.example.com",
+        "--listen",
+        "127.0.0.1:0",
+    ];
+    let output = world.run(&serve).await;
+    assert_eq!(output.status.code(), Some(3), "no token");
+    let output = world.run(&["hub", "devices", "--json"]).await;
+    assert_eq!(parse(&output.stdout), json!([]));
+    let output = world.run(&["hub", "revoke", "nobody"]).await;
+    assert_eq!(output.status.code(), Some(5));
+}

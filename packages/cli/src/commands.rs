@@ -4,7 +4,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use bslackin_config::Config;
+use bslackin_config::{Config, Profile};
+use bslackin_engine::invite::Invite;
 use bslackin_engine::{
     ChannelFilter, EngineError, HistoryOptions, ListenOptions, LiveUpdate, Place, Session,
     SessionOptions, Target, UnreadOptions, Write, WriteOptions, login, now, when,
@@ -13,9 +14,10 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::args::{
-    ChannelsArgs, Cli, Command, FilesCommand, Kind, RangeArgs, StatusCommand, UploadArgs, WriteArgs,
+    ChannelsArgs, Cli, Command, FilesCommand, Kind, LoginArgs, RangeArgs, StatusCommand,
+    UploadArgs, WriteArgs,
 };
-use crate::{output, setup};
+use crate::{hub, output, setup};
 
 /// What every command needs.
 pub struct Context {
@@ -28,6 +30,34 @@ impl Context {
     pub fn session(&self) -> Result<Session, EngineError> {
         Session::open(&self.config, &self.options)
     }
+
+    /// The chosen profile.
+    pub fn profile(&self) -> Result<(String, Profile), EngineError> {
+        self.config
+            .resolve_profile(self.options.profile.as_deref())
+            .map(|(name, profile)| (name.to_owned(), profile.clone()))
+            .ok_or_else(|| {
+                EngineError::NotSignedIn("sign in first with `bslackin login`".to_owned())
+            })
+    }
+
+    /// A profile that was just saved.
+    pub fn profile_named(&self, name: &str) -> Result<(String, Profile), EngineError> {
+        self.config
+            .profiles
+            .get(name)
+            .map(|profile| (name.to_owned(), profile.clone()))
+            .ok_or_else(|| EngineError::NotSignedIn(format!("no profile `{name}`")))
+    }
+
+    /// Change a profile and save it.
+    pub fn change(&mut self, name: &str, change: impl FnOnce(&mut Profile)) -> Result<()> {
+        if let Some(profile) = self.config.profiles.get_mut(name) {
+            change(profile);
+        }
+        bslackin_config::save(&self.config)?;
+        Ok(())
+    }
 }
 
 #[allow(clippy::future_not_send)] // the terminal UI stays on one thread
@@ -35,7 +65,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
     let config = bslackin_config::load()?;
     let mut options = SessionOptions::standard()?;
     options.profile = cli.profile;
-    let context = Context {
+    let mut context = Context {
         config,
         options,
         json: cli.json,
@@ -44,7 +74,22 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         return tui(context, cli.verbose).await;
     };
     match command {
-        Command::Login(args) => setup::login(context, args).await,
+        Command::Login(args) => setup::login(&mut context, args).await.map(drop),
+        Command::Join { code, how } => {
+            let invite = Invite::parse(&code)?;
+            let args = LoginArgs {
+                no_browser: how.no_browser,
+                store: how.store,
+                ..LoginArgs::default()
+            };
+            hub::join(&mut context, invite, args).await?;
+            if cfg!(feature = "tui") && !context.json && crate::ask::is_interactive() {
+                return tui(context, cli.verbose).await;
+            }
+            Ok(())
+        }
+        Command::Invite => hub::invite(&context),
+        Command::Hub(command) => hub::run(context, command).await,
         Command::Logout { revoke } => setup::logout(context, revoke).await,
         Command::Policy(command) => setup::policy(context, command),
         Command::Profile(command) => setup::profile(context, command),
@@ -88,13 +133,8 @@ async fn tui(mut context: Context, verbose: u8) -> Result<()> {
     let environment = std::env::var_os(bslackin_secrets::SecretKind::User.env_var()).is_some();
     if context.config.profiles.is_empty() && !environment {
         eprintln!("Welcome to bslackin. First, sign in to Slack.\n");
-        let options = context.options.clone();
-        setup::login(context, crate::args::LoginArgs::default()).await?;
-        context = Context {
-            config: bslackin_config::load()?,
-            options,
-            json: false,
-        };
+        let name = setup::login(&mut context, LoginArgs::default()).await?;
+        context.options.profile = Some(name);
     }
     // A person is at the terminal, so the policy for scripts does not apply.
     context.options.caller = bslackin_engine::Caller::Interactive;

@@ -1,60 +1,17 @@
 //! Signing in, profiles and the write policy.
 
-use std::io::{BufRead as _, IsTerminal as _, Write as _};
-use std::process::{Command as Process, Stdio};
-
 use anyhow::Result;
 use bslackin_config::{Config, Policy, Profile, SecretBackend, WriteOp};
+use bslackin_engine::invite::Invite;
 use bslackin_engine::login::{self, Callback, SignIn, Tokens};
-use bslackin_engine::{EngineError, Identity, Session};
+use bslackin_engine::{EngineError, Session, shared};
 use bslackin_secrets::SecretKind;
 use serde_json::json;
 
 use crate::args::{LoginArgs, Operation, PolicyCommand, ProfileCommand, Store};
+use crate::ask::{Asker, is_interactive, open_browser, prompt, prompt_secret};
 use crate::commands::Context;
 use crate::output;
-
-fn is_interactive() -> bool {
-    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
-}
-
-fn prompt(label: &str) -> Result<String> {
-    eprint!("{label}");
-    std::io::stderr().flush()?;
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    Ok(line.trim().to_owned())
-}
-
-/// Prompt without showing what is typed.
-fn prompt_secret(label: &str) -> Result<String> {
-    if !std::io::stdin().is_terminal() {
-        return prompt(label);
-    }
-    let _ = Process::new("stty").arg("-echo").status();
-    let answer = prompt(label);
-    let _ = Process::new("stty").arg("echo").status();
-    eprintln!();
-    answer
-}
-
-fn open_browser(url: &str) -> bool {
-    let (program, arguments): (_, &[&str]) = if cfg!(target_os = "macos") {
-        ("open", &[])
-    } else if cfg!(windows) {
-        ("rundll32", &["url.dll,FileProtocolHandler"])
-    } else {
-        ("xdg-open", &[])
-    };
-    Process::new(program)
-        .args(arguments)
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
-}
 
 /// `Acme Corp` → `acme-corp`.
 fn slug(team: &str) -> String {
@@ -70,43 +27,77 @@ fn slug(team: &str) -> String {
     }
 }
 
-pub async fn login(mut context: Context, args: LoginArgs) -> Result<()> {
-    let existing = context
-        .config
-        .resolve_profile(context.options.profile.as_deref())
-        .map(|(name, profile)| (name.to_owned(), profile.clone()));
-    if args.app_token {
-        let (name, profile) = existing.ok_or_else(|| {
-            EngineError::NotSignedIn("sign in first with `bslackin login`".to_owned())
-        })?;
-        return add_app_token(&context, &name, &profile, None).await;
-    }
+/// What creating the app gave.
+struct Created {
+    client_id: String,
+    app_token: Option<String>,
+}
 
+enum Start {
+    Created(Created),
+    Join(Invite),
+}
+
+/// Sign in, creating the Slack app if there is none. Returns the profile.
+pub async fn login(context: &mut Context, args: LoginArgs) -> Result<String> {
+    if args.app_token {
+        let (name, profile) = context.profile()?;
+        add_app_token(context, &name, &profile).await?;
+        return Ok(name);
+    }
+    let known = context.profile().is_ok_and(|(_, p)| p.client_id.is_some());
+    if args.token || args.client_id.is_some() || known {
+        return sign_in(context, args).await;
+    }
+    match create_app()? {
+        // Boxed: joining signs in, too.
+        Start::Join(invite) => Box::pin(crate::hub::join(context, invite, args)).await,
+        Start::Created(created) => {
+            let args = LoginArgs {
+                client_id: Some(created.client_id),
+                ..args
+            };
+            let (name, tokens) = authorize(context, args).await?;
+            if let Some(token) = created.app_token {
+                let (_, profile) = context.profile_named(&name)?;
+                if let Err(e) =
+                    save_app_token(context, &name, &profile, &token, tokens.app_id()).await
+                {
+                    eprintln!("{}", output::clean(&format!("No live updates yet: {e:#}")));
+                }
+            }
+            welcome(context, &name)?;
+            Ok(name)
+        }
+    }
+}
+
+/// Sign in to an app that exists.
+pub async fn sign_in(context: &mut Context, args: LoginArgs) -> Result<String> {
+    let (name, _) = authorize(context, args).await?;
+    welcome(context, &name)?;
+    Ok(name)
+}
+
+/// Get tokens and save them in a profile.
+async fn authorize(context: &mut Context, args: LoginArgs) -> Result<(String, Tokens)> {
     let base = context.options.base.clone();
-    // Only who made the app can open its settings.
-    let mut created = false;
     let (tokens, client_id) = if args.token {
         let token = prompt_secret("User OAuth Token (xoxp-…): ")?;
         (Tokens::pasted(&token)?, None)
     } else {
         let known = args
             .client_id
-            .or_else(|| existing.as_ref().and_then(|(_, p)| p.client_id.clone()));
-        let client_id = if let Some(id) = known {
-            id
-        } else {
-            let (id, new) = create_app()?;
-            created = new;
-            id
-        };
-        if !login::is_client_id(&client_id) {
+            .or_else(|| context.profile().ok().and_then(|(_, p)| p.client_id))
+            .unwrap_or_default();
+        if !login::is_client_id(&known) {
             return Err(EngineError::Invalid(format!(
-                "`{client_id}` is not a client ID (they look like 1234567890.1234567890)"
+                "`{known}` is not a client ID (they look like 1234567890.1234567890)"
             ))
             .into());
         }
-        let tokens = browser(&base, &client_id, args.no_browser).await?;
-        (tokens, Some(client_id))
+        let tokens = browser(&base, &known, args.no_browser).await?;
+        (tokens, Some(known))
     };
 
     let identity = tokens.identity(&base).await?;
@@ -117,15 +108,8 @@ pub async fn login(mut context: Context, args: LoginArgs) -> Result<()> {
         .unwrap_or_else(|| slug(&identity.team));
     let previous = context.config.profiles.get(&name).cloned();
     if let Some(previous) = &previous {
-        let same = previous
-            .team
-            .as_ref()
-            .is_none_or(|team| *team == identity.team)
-            && previous
-                .user
-                .as_ref()
-                .is_none_or(|user| *user == identity.user);
-        if !same {
+        let same = |old: &Option<String>, new: &str| old.as_deref().is_none_or(|old| old == new);
+        if !same(&previous.team, &identity.team) || !same(&previous.user, &identity.user) {
             return Err(EngineError::Invalid(format!(
                 "profile `{name}` belongs to another account; choose a new name with --profile"
             ))
@@ -133,8 +117,11 @@ pub async fn login(mut context: Context, args: LoginArgs) -> Result<()> {
         }
     }
     let mut profile = previous.unwrap_or_default();
-    profile.team = Some(identity.team.clone());
-    profile.user = Some(identity.user.clone());
+    // Another app's live updates would be about other conversations.
+    let moved =
+        profile.client_id.is_some() && client_id.is_some() && profile.client_id != client_id;
+    profile.team = Some(identity.team);
+    profile.user = Some(identity.user);
     profile.client_id = client_id.or(profile.client_id);
     match args.store {
         Some(Store::Keychain) => profile.secret_store = SecretBackend::Keychain,
@@ -146,72 +133,46 @@ pub async fn login(mut context: Context, args: LoginArgs) -> Result<()> {
     }
     let paths = &context.options.paths;
     let store = bslackin_secrets::open(profile.secret_store, &paths.config);
+    if moved {
+        store.delete(&name, SecretKind::App)?;
+        store.delete(&name, SecretKind::Hub)?;
+        profile.hub = None;
+    }
     tokens.save(store.as_ref(), &name, paths)?;
-    context
-        .config
-        .profiles
-        .insert(name.clone(), profile.clone());
+    context.config.profiles.insert(name.clone(), profile);
     context
         .config
         .default_profile
         .get_or_insert_with(|| name.clone());
     bslackin_config::save(&context.config)?;
-
-    if context.json {
-        output::json(&json!({ "profile": name, "team": identity.team, "user": identity.user }))?;
-    } else {
-        welcome(
-            &context,
-            &name,
-            &profile,
-            &identity,
-            created.then_some(&tokens),
-        )
-        .await?;
-    }
-    Ok(())
+    Ok((name, tokens))
 }
 
-/// Say who signed in and what can be done next. `created` has the tokens when
-/// the app was made just now.
-async fn welcome(
-    context: &Context,
-    name: &str,
-    profile: &Profile,
-    identity: &Identity,
-    created: Option<&Tokens>,
-) -> Result<()> {
-    let done = format!(
-        "Signed in as @{} in {} (profile {name}).",
-        identity.user, identity.team
+/// Say who signed in and what can be done next.
+fn welcome(context: &Context, name: &str) -> Result<()> {
+    let (_, profile) = context.profile_named(name)?;
+    let (user, team) = (
+        profile.user.as_deref().unwrap_or_default(),
+        profile.team.as_deref().unwrap_or_default(),
     );
+    if context.json {
+        return output::json(&json!({ "profile": name, "team": team, "user": user }));
+    }
+    let done = format!("Signed in as @{user} in {team} (profile {name}).");
     eprintln!("\n{}", output::clean(&done));
     if profile.policy.read_only {
         eprintln!(
             "Agents and scripts can only read. Allow writes with `bslackin policy set --write`."
         );
     }
-    if let Some(client_id) = &profile.client_id {
-        eprintln!("Teammates can sign in with `bslackin login --client-id {client_id}`.");
-    }
-    let store = bslackin_secrets::open(profile.secret_store, &context.options.paths.config);
-    let live = store.get(name, SecretKind::App)?.is_some();
-    if let Some(tokens) = created.filter(|_| !live) {
-        eprintln!("\nLast step: live updates. Press Enter at the prompt to skip it.");
-        let added = add_app_token(context, name, profile, tokens.app_id()).await;
-        if let Err(e) = added {
-            eprintln!("{}", output::clean(&e.to_string()));
-            eprintln!("Signed in anyway. Try again with `bslackin login --app-token`.");
-        }
-    } else if !live {
-        eprintln!("For live updates, add an app-level token: `bslackin login --app-token`.");
+    if profile.client_id.is_some() {
+        eprintln!("Bring in teammates with `bslackin invite`.");
     }
     Ok(())
 }
 
-/// Walk through creating the Slack app; returns its client ID and whether it
-/// was made now.
-fn create_app() -> Result<(String, bool)> {
+/// Walk through creating the Slack app, in one visit to its page.
+fn create_app() -> Result<Start> {
     if !is_interactive() {
         return Err(EngineError::Invalid(
             "pass --client-id, or run `bslackin login` in a terminal to create the Slack app"
@@ -219,20 +180,77 @@ fn create_app() -> Result<(String, bool)> {
         )
         .into());
     }
-    let url = login::create_app_url();
     eprintln!("bslackin signs in through a Slack app that belongs to your workspace.");
-    eprintln!("If a teammate already made one, paste its client ID below. Otherwise:");
-    eprintln!("  1. Press Enter to open Slack's page with everything filled in.");
-    eprintln!("  2. Choose the workspace, then Next, then Create.");
-    eprintln!("  3. Copy the Client ID from the app's Basic Information page.\n");
-    let answer = prompt("Client ID, or Enter to open the page: ")?;
-    if !answer.is_empty() {
-        return Ok((answer, false));
+    eprintln!(
+        "Did a teammate send you a join code? Paste it. If not, press Enter to make the app."
+    );
+    loop {
+        let answer = prompt("\nJoin code, or Enter: ")?;
+        if answer.is_empty() {
+            break;
+        }
+        match Invite::parse(&answer) {
+            Ok(invite) => return Ok(Start::Join(invite)),
+            Err(_) if login::is_client_id(&answer) => {
+                return Ok(Start::Join(Invite {
+                    client_id: answer,
+                    hub: None,
+                }));
+            }
+            Err(e) => eprintln!("{e}"),
+        }
     }
+    let mut asker = Asker::new();
+    let url = login::create_app_url();
     if !open_browser(&url) {
-        eprintln!("Open this address:\n{url}\n");
+        eprintln!("Open this address:\n{url}");
     }
-    Ok((prompt("Client ID: ")?, true))
+    eprintln!("\nIn your browser, where everything is filled in:");
+    eprintln!("  1. Choose the workspace, then Next, then Create.");
+    eprintln!("  2. On the page that opens, copy the Client ID.");
+    if asker.watches {
+        eprintln!("     bslackin notices what you copy; there is no need to paste.");
+    }
+    let client_id = loop {
+        let answer = asker.ask("\nClient ID: ", false, login::is_copied_client_id)?;
+        if login::is_client_id(&answer) {
+            break answer;
+        }
+        eprintln!("That is not a client ID (they look like 1234567890.1234567890).");
+    };
+    eprintln!("\nOn the same page, for live updates:");
+    app_token_steps(3);
+    let app_token = ask_app_token(&mut asker)?;
+    Ok(Start::Created(Created {
+        client_id,
+        app_token,
+    }))
+}
+
+fn app_token_steps(first: u8) {
+    eprintln!("  {first}. Under App-Level Tokens, choose Generate Token and Scopes.");
+    eprintln!(
+        "  {}. Name it anything, add the scope connections:write, then Generate.",
+        first + 1
+    );
+    eprintln!("  {}. Copy the token.", first + 2);
+    eprintln!("It carries the events of everyone who uses the app: do not share it.");
+}
+
+/// Ask for an app-level token; `None` if the person would rather not.
+fn ask_app_token(asker: &mut Asker) -> Result<Option<String>> {
+    loop {
+        let label = "\nApp-level token (hidden), or Enter to skip: ";
+        let answer = asker.ask(label, true, login::is_app_token)?;
+        if answer.is_empty() {
+            eprintln!("Skipped. Add it any time with `bslackin login --app-token`.");
+            return Ok(None);
+        }
+        if login::is_app_token(&answer) {
+            return Ok(Some(answer));
+        }
+        eprintln!("That is not an app-level token (they start with xapp-).");
+    }
 }
 
 async fn browser(base: &str, client_id: &str, no_browser: bool) -> Result<Tokens> {
@@ -254,31 +272,43 @@ async fn browser(base: &str, client_id: &str, no_browser: bool) -> Result<Tokens
     Ok(sign_in.finish(base, &code).await?)
 }
 
-async fn add_app_token(
+async fn add_app_token(context: &Context, name: &str, profile: &Profile) -> Result<()> {
+    if !is_interactive() {
+        let token = prompt_secret("App-level token: ")?;
+        return save_app_token(context, name, profile, &token, None).await;
+    }
+    let mut asker = Asker::new();
+    let url = login::app_settings_url(None);
+    if !open_browser(&url) {
+        eprintln!("Open this address: {url}");
+    }
+    eprintln!("Slack only gives out this token on the app's settings page.");
+    eprintln!("  1. Choose your bslackin app.");
+    app_token_steps(2);
+    if let Some(token) = ask_app_token(&mut asker)? {
+        save_app_token(context, name, profile, &token, None).await?;
+    }
+    Ok(())
+}
+
+/// Save an app-level token that belongs to `app_id`, if that is known.
+async fn save_app_token(
     context: &Context,
     name: &str,
     profile: &Profile,
+    token: &str,
     app_id: Option<&str>,
 ) -> Result<()> {
-    let url = login::app_settings_url(app_id);
-    eprintln!("Slack only gives out this token on the app's settings page:");
-    if app_id.is_none() {
-        eprintln!("First choose your bslackin app there. Then:");
-    }
-    eprintln!("  1. Under App-Level Tokens, choose Generate Token and Scopes.");
-    eprintln!("  2. Name it anything, add the scope connections:write, then Generate.");
-    eprintln!("  3. Copy the token (xapp-…) and paste it here. It is not shown as you paste.");
-    eprintln!("It carries the events of everyone who uses the app: do not share it.\n");
-    if !(is_interactive() && open_browser(&url)) {
-        eprintln!("The page: {url}\n");
-    }
-    let token = prompt_secret("App-level token: ")?;
-    if token.is_empty() {
-        eprintln!("Skipped. Add it any time with `bslackin login --app-token`.");
-        return Ok(());
+    if app_id.is_some_and(|id| id != shared::app_of(token)) {
+        return Err(EngineError::Invalid(
+            "that app-level token belongs to another app; add the right one with `bslackin login \
+             --app-token`"
+                .to_owned(),
+        )
+        .into());
     }
     let store = bslackin_secrets::open(profile.secret_store, &context.options.paths.config);
-    login::save_app_token(&context.options.base, store.as_ref(), name, &token).await?;
+    login::save_app_token(&context.options.base, store.as_ref(), name, token).await?;
     eprintln!("Live updates are on.");
     Ok(())
 }
