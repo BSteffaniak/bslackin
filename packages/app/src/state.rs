@@ -9,7 +9,7 @@ use std::time::Instant;
 use bmux_tui::geometry::Rect;
 use bmux_tui_runtime::RuntimeHandle;
 use bslackin_config::Config;
-use bslackin_engine::{ChannelView, Identity, LiveSource, ReadState, Session, UserView};
+use bslackin_engine::{ChannelView, Identity, LiveSource, ReadState, Session, UserView, Viewer};
 use bslackin_theme::{Theme, Tone};
 
 use crate::assistant::Assistant;
@@ -204,8 +204,8 @@ pub struct App {
     pub toasts: Vec<Toast>,
     /// How new messages arrive.
     pub live: Live,
-    /// Conversations whose unread state is still to be fetched.
-    pub to_check: Vec<String>,
+    /// Tells the engine what is on screen.
+    pub viewer: Viewer,
     /// Pictures.
     pub images: Images,
     /// The assistant.
@@ -262,7 +262,7 @@ impl App {
             proposals: Vec::new(),
             toasts: Vec::new(),
             live: Live::Connecting,
-            to_check: Vec::new(),
+            viewer: Viewer::default(),
             images: Images::default(),
             assistant: Assistant::default(),
             regions: RefCell::new(Vec::new()),

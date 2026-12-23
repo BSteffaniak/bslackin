@@ -9,7 +9,8 @@ use bmux_tui_components::text_input::TextInputOutcome;
 use bmux_tui_runtime::{Command, Update};
 use bslackin_assistant_models::{AssistantEvent, HostQuery, HostRequest, TurnContext};
 use bslackin_engine::{
-    LiveEvent, LiveSource, LiveUpdate, MessageAt, MessageView, ReactionView, ReadState, Write, text,
+    LiveEvent, LiveSource, LiveUpdate, MessageAt, MessageView, Open, ReactionView, ReadState, View,
+    Write, text,
 };
 use bslackin_theme::Tone;
 use serde_json::json;
@@ -26,11 +27,6 @@ use crate::tasks;
 
 /// How long a notice stays.
 const TOAST: Duration = Duration::from_secs(6);
-/// Ticks between: checking one conversation for unread messages, asking for
-/// new messages without live events, asking whether someone is active.
-const CHECK_EVERY: u64 = 24;
-const POLL_EVERY: u64 = 40;
-const PRESENCE_EVERY: u64 = 80;
 /// People whose presence is followed.
 const PRESENT: usize = 20;
 /// Pictures fetched at a time.
@@ -158,7 +154,7 @@ impl App {
             Msg::Start => Update::redraw()
                 .with_command(tasks::directory(&self.session))
                 .with_command(tasks::emoji(&self.session))
-                .with_subscription(tasks::listen(&self.session)),
+                .with_subscription(tasks::follow(&self.session, &self.viewer)),
             Msg::Tick => self.on_tick(),
             // The program ends on these before they get here.
             Msg::InputError(_) => Update::exit(),
@@ -294,20 +290,6 @@ impl App {
         if self.tick.is_multiple_of(8) {
             update = update.merge(self.mark_seen());
         }
-        if self.tick.is_multiple_of(CHECK_EVERY)
-            && let Some(channel) = self.next_check()
-        {
-            update = update.with_command(tasks::reads(&self.session, &channel, "check"));
-        }
-        if self.tick.is_multiple_of(POLL_EVERY) && self.live == Live::Polling && self.attentive {
-            update = update.merge(self.reload());
-        }
-        if self.tick.is_multiple_of(PRESENCE_EVERY)
-            && self.attentive
-            && let Some(user) = self.next_presence()
-        {
-            update = update.with_command(tasks::presence(&self.session, &user));
-        }
         update
     }
 
@@ -316,19 +298,30 @@ impl App {
         self.channels.is_empty() && self.trouble.is_none()
     }
 
-    /// The next conversation to check for unread messages. Without live
-    /// events the round starts over when it is done.
-    fn next_check(&mut self) -> Option<String> {
-        if self.to_check.is_empty() && self.live == Live::Polling {
-            self.queue_checks();
-        }
-        self.to_check.pop()
+    /// Tell the engine what is on screen and whether anyone is looking, so
+    /// that it knows what to tell. Called after everything that happens.
+    pub fn show_viewer(&self) {
+        self.viewer.set_looking(self.attentive);
+        let open = [&self.feed, &self.thread]
+            .into_iter()
+            .flatten()
+            .filter(|feed| !feed.loading && !feed.detached)
+            .map(|feed| Open {
+                channel: feed.key.channel.clone(),
+                root: feed.key.root.clone(),
+            })
+            .collect();
+        self.viewer.show(View {
+            open,
+            conversations: self.by_importance(),
+            people: self.listed_people(),
+        });
     }
 
-    /// Check every conversation, the likeliest to matter first.
-    fn queue_checks(&mut self) {
+    /// Every conversation, the likeliest to matter first.
+    fn by_importance(&self) -> Vec<String> {
         let remembered = self.remembered();
-        let mut queue: Vec<(u8, usize, String)> = self
+        let mut all: Vec<(u8, usize, &str)> = self
             .channels
             .iter()
             .map(|c| {
@@ -340,29 +333,23 @@ impl App {
                 } else {
                     2
                 };
-                (importance, recent.unwrap_or(usize::MAX), c.id.clone())
+                (importance, recent.unwrap_or(usize::MAX), c.id.as_str())
             })
             .collect();
-        // Taken from the end.
-        queue.sort_by(|a, b| b.cmp(a));
-        self.to_check = queue.into_iter().map(|(_, _, id)| id).collect();
+        all.sort_unstable();
+        all.into_iter().map(|(_, _, id)| id.to_owned()).collect()
     }
 
-    fn next_presence(&self) -> Option<String> {
-        let people: Vec<&str> = self
-            .sidebar()
+    /// The people at the top of the sidebar.
+    fn listed_people(&self) -> Vec<String> {
+        self.sidebar()
             .iter()
             .filter_map(|row| match row {
-                crate::state::SidebarRow::Conversation(id) => self.channel(id)?.user.as_deref(),
+                crate::state::SidebarRow::Conversation(id) => self.channel(id)?.user.clone(),
                 crate::state::SidebarRow::Heading(_) => None,
             })
             .take(PRESENT)
-            .collect();
-        let unknown = people.iter().find(|p| !self.presence.contains_key(**p));
-        let turn = usize::try_from(self.tick / PRESENCE_EVERY).unwrap_or(0);
-        unknown
-            .or_else(|| people.get(turn % people.len().max(1)))
-            .map(|p| (*p).to_owned())
+            .collect()
     }
 
     fn on_directory(&mut self, loaded: Result<Directory, String>) -> Update<Msg> {
@@ -377,7 +364,6 @@ impl App {
         self.me = Some(directory.me);
         self.channels = directory.channels;
         self.people = directory.people;
-        self.queue_checks();
         if self.feed.is_some() {
             return Update::redraw();
         }
@@ -556,8 +542,7 @@ impl App {
                 self.live = Live::On(source);
                 if missed {
                     // Whatever happened in between was not delivered.
-                    self.queue_checks();
-                    return self.reload().merge(Update::redraw());
+                    self.viewer.check();
                 }
                 Update::redraw()
             }

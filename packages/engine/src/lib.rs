@@ -8,10 +8,15 @@
 //! write is a [`Write`] passed to [`Session::write`], which is the only place
 //! that posts to Slack and therefore the only place the policy is enforced.
 
+// For its `tokio` feature: bmux_feeds keeps time with switchy_async, which then
+// uses the Tokio runtime everything here runs on.
+use switchy_async as _;
+
 mod auth;
 mod compose;
 mod directory;
 mod error;
+mod follow;
 pub mod invite;
 mod live;
 pub mod login;
@@ -30,6 +35,7 @@ mod write;
 pub use bslackin_client::models::Identity;
 pub use bslackin_hub as hub;
 pub use error::{EngineError, ErrorKind};
+pub use follow::{Happening, Open, Pace, View, Viewer};
 pub use live::{ListenOptions, LiveEvent, LiveSource, LiveUpdate};
 pub use read::{ChannelFilter, HistoryOptions, ReadState, UnreadOptions};
 pub use session::{Caller, Paths, Session, SessionOptions};

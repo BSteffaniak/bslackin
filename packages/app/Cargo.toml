@@ -36,6 +36,7 @@ bslackin_engine = { workspace = true }
 bslackin_theme = { workspace = true }
 chrono = { workspace = true }
 emojis = { workspace = true }
+futures-util = { workspace = true }
 image = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }

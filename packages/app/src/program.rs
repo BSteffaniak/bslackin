@@ -35,12 +35,15 @@ impl Program for SlackProgram {
     type Error = std::io::Error;
 
     fn update(&mut self, event: RuntimeEvent<Msg>) -> Result<Update<Msg>, std::io::Error> {
-        Ok(match event {
+        let update = match event {
+            RuntimeEvent::Message(Msg::Tick) => return Ok(self.app.on_message(Msg::Tick)),
             RuntimeEvent::Terminal(event) => self.app.on_event(&event),
             RuntimeEvent::Message(Msg::InputError(error)) => return Err(error),
             RuntimeEvent::Message(msg) => self.app.on_message(msg),
             RuntimeEvent::Timer(_) => Update::none(),
-        })
+        };
+        self.app.show_viewer();
+        Ok(update)
     }
 }
 

@@ -10,10 +10,11 @@ use std::sync::{Arc, OnceLock};
 
 use bmux_tui_runtime::{Command, CommandKey, Subscription, SubscriptionKey};
 use bslackin_engine::{
-    ChannelFilter, EngineError, HistoryOptions, HistoryView, ListenOptions, MessageAt, MessageView,
-    Place, Session, Target, Write, WriteOptions,
+    ChannelFilter, EngineError, Happening, HistoryOptions, MessageAt, MessageView, Place, Session,
+    Target, Viewer, Write, WriteOptions,
 };
 use bslackin_theme::Tone;
+use futures_util::StreamExt as _;
 use tokio::sync::mpsc;
 
 use crate::images::Picture;
@@ -22,8 +23,6 @@ use crate::msg::{Destination, Directory, FeedKey, Msg, Slice};
 
 /// Messages per request.
 const PAGE: usize = 60;
-/// Longest thread loaded, in pages of 200.
-const THREAD_PAGES: usize = 5;
 
 /// bmux polls commands on switchy's executor, which has no Tokio reactor, so
 /// network futures are spawned on this runtime and awaited from the command.
@@ -114,7 +113,7 @@ pub fn history(
     };
     replace(name, async move {
         let reply = if let Some(root) = &key.root {
-            thread(&session, &key.channel, root).await
+            session.whole_thread(&key.channel, root).await
         } else {
             let place = Place {
                 id: Some(key.channel.clone()),
@@ -140,35 +139,6 @@ pub fn history(
     })
 }
 
-async fn thread(session: &Session, channel: &str, root: &str) -> Result<HistoryView, EngineError> {
-    let at = MessageAt {
-        place: Place {
-            id: Some(channel.to_owned()),
-            user: None,
-            label: channel.to_owned(),
-        },
-        channel: channel.to_owned(),
-        ts: root.to_owned(),
-        thread_ts: Some(root.to_owned()),
-    };
-    let mut all = HistoryView::default();
-    for _ in 0..THREAD_PAGES {
-        let options = HistoryOptions {
-            limit: 200,
-            cursor: all.next_cursor.take(),
-            ..HistoryOptions::default()
-        };
-        let page = session.thread(&at, &options).await?;
-        all.messages.extend(page.messages);
-        all.next_cursor = page.next_cursor;
-        if all.next_cursor.is_none() {
-            break;
-        }
-    }
-    all.next_cursor = None;
-    Ok(all)
-}
-
 /// How far a conversation is read.
 pub fn reads(session: &Arc<Session>, channel: &str, key: &str) -> Command<Msg> {
     let session = Arc::clone(session);
@@ -176,16 +146,6 @@ pub fn reads(session: &Arc<Session>, channel: &str, key: &str) -> Command<Msg> {
     replace(key, async move {
         let state = session.read_state(&channel).await.map_err(message);
         Msg::Reads(channel, state)
-    })
-}
-
-/// Whether someone is active.
-pub fn presence(session: &Arc<Session>, user: &str) -> Command<Msg> {
-    let session = Arc::clone(session);
-    let user = user.to_owned();
-    replace("presence", async move {
-        let active = session.is_active(&user).await.unwrap_or(false);
-        Msg::Presence(user, active)
     })
 }
 
@@ -472,26 +432,51 @@ fn free_path(directory: &std::path::Path, name: &str) -> PathBuf {
         .unwrap_or_else(|| directory.join(name))
 }
 
-/// Live events, until the app exits.
-pub fn listen(session: &Arc<Session>) -> Subscription<Msg> {
-    let session = Arc::clone(session);
-    Subscription::new(SubscriptionKey::new("live"), move |sender| async move {
+/// Everything that happens in Slack, until the app exits.
+pub fn follow(session: &Arc<Session>, viewer: &Viewer) -> Subscription<Msg> {
+    let mut happenings = Arc::clone(session).follow(viewer);
+    Subscription::new(SubscriptionKey::new("slack"), move |sender| async move {
         let Some(handle) = TOKIO.get().cloned() else {
             return;
         };
+        // Slack is reached through Tokio, wherever this runs.
         let (tx, mut rx) = mpsc::channel(64);
-        let task = handle.spawn(async move { session.listen(&ListenOptions::default(), tx).await });
-        while let Some(update) = rx.recv().await {
-            if sender.send(Msg::Live(Box::new(update))).await.is_err() {
+        let _task = AbortOnDrop(handle.spawn(async move {
+            while let Some(happening) = happenings.next().await {
+                if tx.send(happening).await.is_err() {
+                    return;
+                }
+            }
+        }));
+        while let Some(happening) = rx.recv().await {
+            let msg = match happening {
+                Happening::Live(update) => Msg::Live(Box::new(update)),
+                Happening::NotLive(why) => Msg::LiveEnded(message(why)),
+                Happening::Newest(open, history) => Msg::History {
+                    key: FeedKey {
+                        channel: open.channel,
+                        root: open.root,
+                    },
+                    slice: Slice::Latest,
+                    reply: Ok(history),
+                },
+                Happening::Reads(channel, state) => Msg::Reads(channel, Ok(state)),
+                Happening::Presence(user, active) => Msg::Presence(user, active),
+            };
+            if sender.send(msg).await.is_err() {
                 return;
             }
         }
-        let why = match task.await {
-            Ok(Err(e)) => e.to_string(),
-            _ => "the live connection ended".to_owned(),
-        };
-        let _ = sender.send(Msg::LiveEnded(why)).await;
     })
+}
+
+/// Stops a task when whoever waits for it goes away.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 #[cfg(test)]

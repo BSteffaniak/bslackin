@@ -6,10 +6,12 @@ use std::time::Duration;
 use bslackin_client::testing::{FakeSlack, event};
 use bslackin_config::{Policy, Profile};
 use bslackin_engine::{
-    Caller, EngineError, HistoryOptions, ListenOptions, LiveSource, LiveUpdate, Paths, Session,
-    SessionOptions, Target, UnreadOptions, Write, WriteOptions, now,
+    Caller, EngineError, Happening, HistoryOptions, ListenOptions, LiveSource, LiveUpdate, Open,
+    Pace, Paths, Session, SessionOptions, Target, UnreadOptions, View, Viewer, Write, WriteOptions,
+    now,
 };
 use bslackin_secrets::{MemoryStore, Secret, SecretKind, SecretStore as _};
+use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -659,4 +661,133 @@ async fn an_app_token_is_saved_only_when_slack_accepts_it() {
     for unknown in [None, Some(""), Some("../evil")] {
         assert_eq!(app_settings_url(unknown), "https://api.slack.com/apps");
     }
+}
+
+/// Quick, so that a test sees several rounds.
+const QUICK: Pace = Pace {
+    newest: Duration::from_millis(60),
+    reads: Duration::from_millis(20),
+    presence: Duration::from_millis(20),
+};
+
+fn general() -> Open {
+    Open {
+        channel: GENERAL.to_owned(),
+        root: None,
+    }
+}
+
+fn messages(text: &str) -> Value {
+    json!({ "messages": [{ "ts": "5.0", "user": ANN, "text": text }] })
+}
+
+/// The first happening `wanted` recognizes.
+async fn happens<T>(
+    feed: &mut bmux_feeds::Feed<Happening>,
+    mut wanted: impl FnMut(Happening) -> Option<T>,
+) -> T {
+    let found = async {
+        loop {
+            let happening = feed.next().await.expect("still following");
+            if let Some(found) = wanted(happening) {
+                return found;
+            }
+        }
+    };
+    let limit = Duration::from_secs(10);
+    tokio::time::timeout(limit, found).await.expect("in time")
+}
+
+fn newest(happening: Happening) -> Option<String> {
+    match happening {
+        Happening::Newest(open, history) => {
+            assert_eq!(open, general());
+            Some(history.messages[0].text.clone())
+        }
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn without_live_events_what_is_open_is_still_followed() {
+    let world = World::new().await;
+    world.fake.on("conversations.history", messages("first"));
+    let viewer = Viewer::new(QUICK);
+    viewer.show(View {
+        open: vec![general()],
+        ..View::default()
+    });
+    let mut feed = Arc::new(world.reader()).follow(&viewer);
+    let why = |h| match h {
+        Happening::NotLive(why) => Some(why.to_string()),
+        _ => None,
+    };
+    assert!(happens(&mut feed, why).await.contains("app-level token"));
+    assert_eq!(happens(&mut feed, newest).await, "first");
+    // The same again is not news; something else is.
+    world.fake.on("conversations.history", messages("second"));
+    assert_eq!(happens(&mut feed, newest).await, "second");
+
+    // Nobody looking: nothing is asked.
+    viewer.set_looking(false);
+    let quiet = Duration::from_millis(200);
+    assert!(tokio::time::timeout(quiet, feed.next()).await.is_err());
+    let asked = world.fake.calls_to("conversations.history").len();
+    assert!(tokio::time::timeout(quiet, feed.next()).await.is_err());
+    assert_eq!(
+        world.fake.calls_to("conversations.history").len(),
+        asked,
+        "no requests in the background"
+    );
+    // Asked for, it is told even if it is what it was.
+    viewer.check();
+    assert_eq!(happens(&mut feed, newest).await, "second");
+
+    drop(viewer);
+    let ended = tokio::time::timeout(Duration::from_secs(5), feed.next()).await;
+    assert!(matches!(ended, Ok(None)), "{ended:?}");
+}
+
+#[tokio::test]
+async fn reads_and_presence_are_told_for_what_is_listed() {
+    let world = World::new().await;
+    world.fake.on(
+        "conversations.info",
+        json!({ "channel": { "id": GENERAL, "name": "general", "last_read": "1.0" } }),
+    );
+    world
+        .fake
+        .on("conversations.history", json!({ "messages": [] }));
+    world
+        .fake
+        .on("users.getPresence", json!({ "presence": "active" }));
+    let viewer = Viewer::new(QUICK);
+    let mut feed = Arc::new(world.reader()).follow(&viewer);
+    viewer.show(View {
+        conversations: vec![DM.to_owned(), GENERAL.to_owned()],
+        people: vec![ANN.to_owned(), BOB.to_owned()],
+        ..View::default()
+    });
+    let (mut read, mut present) = (Vec::new(), Vec::new());
+    happens(&mut feed, |happening| {
+        match happening {
+            Happening::Reads(channel, _) => read.push(channel),
+            Happening::Presence(user, active) => present.push((user, active)),
+            _ => {}
+        }
+        (read.len() >= 2 && present.len() >= 2).then_some(())
+    })
+    .await;
+    assert_eq!(read[..2], [DM, GENERAL], "in the order given");
+    present.sort();
+    assert_eq!(present, [(ANN.to_owned(), true), (BOB.to_owned(), true)]);
+    // Only a change is told again.
+    world
+        .fake
+        .on("users.getPresence", json!({ "presence": "away" }));
+    let away = |h| match h {
+        Happening::Presence(_, active) => Some(active),
+        _ => None,
+    };
+    assert!(!happens(&mut feed, away).await);
 }
