@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "packages/app",
     "packages/assistant",
     "packages/assistant/models",
     "packages/bcode_plugin",
@@ -12,6 +13,7 @@ members = [
     "packages/engine",
     "packages/mcp",
     "packages/secrets",
+    "packages/theme",
     "packages/tools",
 ]
 resolver = "3"
@@ -26,6 +28,7 @@ version    = "0.1.0"
 
 [workspace.dependencies]
 # Internal
+bslackin_app              = { version = "0.1.0", default-features = false, path = "packages/app" }
 bslackin_assistant        = { version = "0.1.0", default-features = false, path = "packages/assistant" }
 bslackin_assistant_models = { version = "0.1.0", default-features = false, path = "packages/assistant/models" }
 bslackin_cli              = { version = "0.1.0", default-features = false, path = "packages/cli" }
@@ -36,6 +39,7 @@ bslackin_config_models    = { version = "0.1.0", default-features = false, path 
 bslackin_engine           = { version = "0.1.0", default-features = false, path = "packages/engine" }
 bslackin_mcp              = { version = "0.1.0", default-features = false, path = "packages/mcp" }
 bslackin_secrets          = { version = "0.1.0", default-features = false, path = "packages/secrets" }
+bslackin_theme            = { version = "0.1.0", default-features = false, path = "packages/theme" }
 bslackin_tools            = { version = "0.1.0", default-features = false, path = "packages/tools" }
 
 # Upstream (git master; Cargo.lock pins revisions)
