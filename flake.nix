@@ -209,10 +209,16 @@
           };
         };
 
+        # Only the command line: small, for servers.
+        cli = bslackin.overrideAttrs {
+          pname = "bslackin-cli";
+          cargoBuildNoDefaultFeatures = true;
+        };
+
       in
       {
         packages = {
-          inherit bslackin;
+          inherit bslackin cli;
           default = bslackin;
         };
 

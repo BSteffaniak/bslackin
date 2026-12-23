@@ -29,24 +29,90 @@ cargo install --path packages/bslackin --no-default-features
 bslackin login
 ```
 
-The first person in a workspace is walked through creating the Slack app:
-bslackin opens Slack's page with everything filled in, and you paste back the
-app's client ID. Your workspace may require an admin to approve the app.
+The first person in a workspace is walked through creating the Slack app, in
+one visit to Slack's page, where everything is filled in. bslackin notices when
+you copy the two values it needs, the Client ID and the app-level token, so
+there is nothing to paste. Your workspace may require an admin to approve the
+app.
 
-After that, teammates need one command. The client ID is not a secret:
+After that, teammates need one command. Print it with `bslackin invite`:
 
 ```sh
-bslackin login --client-id 1234567890.1234567890
+bslackin join eyJjbGllbnRfaWQiOi…
 ```
 
-Over SSH, add `--no-browser`. After creating the app, sign-in also walks you
-through the app-level token that live updates need; Slack only gives it out on
-the app's settings page. Without it bslackin polls. Add it later with
-`bslackin login --app-token`. That token carries the events of everyone who
-uses the app, so keep it to yourself.
+It signs them in and opens bslackin. The code is not a secret.
 
-Tokens are kept in the OS keychain, or in an sshenv vault with `--store vault`.
-In CI, set `BSLACKIN_USER_TOKEN` (and `BSLACKIN_APP_TOKEN`).
+Over SSH, add `--no-browser`. Tokens are kept in the OS keychain, or in an
+sshenv vault with `--store vault`. In CI, set `BSLACKIN_USER_TOKEN` (and
+`BSLACKIN_APP_TOKEN`).
+
+## Live updates
+
+The app-level token makes updates immediate. Slack only gives it out on the
+app's settings page; add it later with `bslackin login --app-token`. Without it
+bslackin checks every few seconds. The token carries the events of everyone who
+uses the app, so do not share it.
+
+Every bslackin on your computer (windows, agents, scripts) shares one
+connection. That needs no setup and leaves nothing running in the background.
+
+### For a team
+
+Teammates have no app-level token, so they get live updates from a hub: the
+same program, on a server you run. It needs an app-level token with the scopes
+`connections:write` and `authorizations:read`, and a proxy that adds HTTPS.
+
+```sh
+export BSLACKIN_APP_TOKEN=xapp-…
+bslackin hub serve --url https://hub.example.com   # listens on 127.0.0.1:8787
+```
+
+Then connect yourself, and invite the others. `invite` now includes the hub, so
+they are live as soon as they join:
+
+```sh
+bslackin hub connect https://hub.example.com
+bslackin invite
+```
+
+`nix build .#cli` builds a small binary without the terminal UI. A systemd unit
+and a Caddyfile for it:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/bslackin hub serve --url https://hub.example.com --data /var/lib/bslackin
+# BSLACKIN_APP_TOKEN=xapp-…, readable by root only
+EnvironmentFile=/etc/bslackin/hub.env
+Environment=BSLACKIN_CONFIG_DIR=/var/lib/bslackin BSLACKIN_CACHE_DIR=/var/lib/bslackin
+DynamicUser=yes
+StateDirectory=bslackin
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```
+hub.example.com {
+    reverse_proxy 127.0.0.1:8787
+}
+```
+
+What to know before running one:
+
+- Slack sends the hub the messages of everyone who uses the app, as it does to
+  any app. The hub stores none of them. It tells each person only which message
+  changed, in conversations Slack says they may see, and their own bslackin
+  then reads it. Whoever runs the server could still read them, so choose that
+  person and server with care.
+- The hub never gets anyone's Slack token. To show who is joining, bslackin
+  posts a one-time code to your own direct messages and deletes it again.
+- Run one hub for each app, and connect everyone who has the app-level token to
+  it. Slack sends each event to only one connection, so another one would take
+  events away.
+- On the server, `bslackin hub devices` lists the computers it lets in and
+  `bslackin hub revoke` shuts one out, or everyone of a person's.
 
 ## Terminal UI
 
@@ -152,9 +218,9 @@ other Bcode conversation, including the messages the assistant read.
 
 - `unread` checks conversations one at a time, because Slack has no call for
   all unread messages. Slack allows about 50 checks a minute.
-- Without an app-level token, or while another bslackin is listening, `listen`
-  polls the conversations you name and reports only new messages. The terminal
-  UI then checks the open conversation every 5 seconds and the others in turn.
+- Without an app-level token or a hub, `listen` polls the conversations you name
+  and reports only new messages. The terminal UI then checks the open
+  conversation every 5 seconds and the others in turn.
 
 ## Development
 
