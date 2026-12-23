@@ -24,6 +24,16 @@ tempfile        = { workspace = true }
 tokio           = { workspace = true, features = ["rt-multi-thread"] }
 
 [features]
-default = []
+# `--no-default-features` builds only the command line, in a fraction of the time.
+default = ["embedded-bcode"]
+
+# The terminal UI.
+tui = ["bslackin_cli/tui"]
+
+# Its assistant, run by an installed Bcode.
+assistant = ["bslackin_cli/assistant", "tui"]
+
+# Bcode built in, so the assistant needs nothing installed.
+embedded-bcode = ["assistant", "bslackin_cli/embedded-bcode"]
 
 fail-on-warnings = ["bslackin_cli/fail-on-warnings"]

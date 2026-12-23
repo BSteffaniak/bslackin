@@ -38,6 +38,7 @@ fn local_api(url: &str) -> bool {
         .is_some_and(|port| port.parse::<u16>().is_ok())
 }
 
+#[allow(clippy::future_not_send)] // the terminal UI stays on one thread
 pub async fn dispatch(cli: Cli) -> Result<()> {
     let config = bslackin_config::load()?;
     let mut options = SessionOptions::new(Paths::standard()?);
@@ -56,7 +57,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         options,
         json: cli.json,
     };
-    match cli.command {
+    let Some(command) = cli.command else {
+        return tui(context, cli.verbose).await;
+    };
+    match command {
         Command::Login(args) => setup::login(context, args).await,
         Command::Logout { revoke } => setup::logout(context, revoke).await,
         Command::Policy(command) => setup::policy(context, command),
@@ -69,8 +73,69 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             output::line(&bslackin_config::config_path()?.display().to_string());
             Ok(())
         }
+        #[cfg(feature = "tui")]
+        Command::Keys => {
+            let keys = bslackin_app::keymap::Keymap::new(&context.config.keys);
+            let keys = keys.map_err(|e| EngineError::Invalid(e.0))?;
+            output::line(&keys.reference());
+            Ok(())
+        }
+        Command::Mcp => {
+            let session = std::sync::Arc::new(context.session()?);
+            let input = tokio::io::BufReader::new(tokio::io::stdin());
+            bslackin_mcp::serve(session, input, tokio::io::stdout()).await?;
+            Ok(())
+        }
         command => run(&context.session()?, command, context.json).await,
     }
+}
+
+/// Open the terminal UI, signing in first when there is no account yet.
+#[cfg(feature = "tui")]
+#[allow(clippy::future_not_send)] // as `dispatch`
+async fn tui(mut context: Context, verbose: u8) -> Result<()> {
+    use std::io::IsTerminal as _;
+
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        return Err(EngineError::Invalid(
+            "the terminal UI needs a terminal; see `bslackin --help` for commands".to_owned(),
+        )
+        .into());
+    }
+    let environment = std::env::var_os(bslackin_secrets::SecretKind::User.env_var()).is_some();
+    if context.config.profiles.is_empty() && !environment {
+        eprintln!("Welcome to bslackin. First, sign in to Slack.\n");
+        let options = context.options.clone();
+        setup::login(context, crate::args::LoginArgs::default()).await?;
+        context = Context {
+            config: bslackin_config::load()?,
+            options,
+            json: false,
+        };
+    }
+    // A person is at the terminal, so the policy for scripts does not apply.
+    context.options.caller = bslackin_engine::Caller::Interactive;
+    let launch = bslackin_app::Launch {
+        session: context.session()?,
+        config: context.config,
+        state_file: bslackin_config::state_dir().map(|dir| dir.join("tui.toml")),
+    };
+    let app = bslackin_app::App::new(launch).map_err(|e| EngineError::Invalid(e.to_string()))?;
+    crate::crash::install();
+    crate::log_to_file(verbose);
+    let result = Box::pin(bslackin_app::run(app)).await;
+    bslackin_app::shutdown().await;
+    Ok(result?)
+}
+
+/// This build has no terminal UI.
+#[cfg(not(feature = "tui"))]
+#[allow(clippy::unused_async)] // the same signature as with the UI
+async fn tui(_context: Context, _verbose: u8) -> Result<()> {
+    Err(EngineError::Invalid(
+        "this bslackin was built without the terminal UI; see `bslackin --help`".to_owned(),
+    )
+    .into())
 }
 
 async fn run(session: &Session, command: Command, json: bool) -> Result<()> {

@@ -12,8 +12,10 @@ version.workspace    = true
 
 [dependencies]
 anyhow = { workspace = true }
+bslackin_app = { workspace = true, optional = true }
 bslackin_config = { workspace = true }
 bslackin_engine = { workspace = true }
+bslackin_mcp = { workspace = true }
 bslackin_secrets = { workspace = true }
 clap = { workspace = true }
 pretty_env_logger = { workspace = true }
@@ -21,17 +23,33 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = [
+    "io-std",
+    "io-util",
     "macros",
     "rt-multi-thread",
     "signal",
     "sync",
 ] }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [features]
 default = []
 
+# The terminal UI, opened when no command is given.
+tui = ["dep:bslackin_app"]
+
+# The assistant in the terminal UI, run by an installed Bcode.
+assistant = ["bslackin_app/assistant", "tui"]
+
+# Bcode built in, so the assistant needs nothing installed.
+embedded-bcode = ["assistant", "bslackin_app/embedded-bcode"]
+
 fail-on-warnings = [
+    "bslackin_app?/fail-on-warnings",
     "bslackin_config/fail-on-warnings",
     "bslackin_engine/fail-on-warnings",
+    "bslackin_mcp/fail-on-warnings",
     "bslackin_secrets/fail-on-warnings",
 ]

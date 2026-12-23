@@ -9,6 +9,8 @@
 
 mod args;
 mod commands;
+#[cfg(feature = "tui")]
+mod crash;
 mod output;
 mod setup;
 
@@ -27,9 +29,12 @@ pub fn run() -> ExitCode {
         1 => "info",
         _ => "debug",
     };
-    let _ = pretty_env_logger::formatted_builder()
-        .parse_filters(&std::env::var("RUST_LOG").unwrap_or_else(|_| level.to_owned()))
-        .try_init();
+    // The terminal UI owns the terminal, so it logs to a file instead.
+    if cli.command.is_some() {
+        let _ = pretty_env_logger::formatted_builder()
+            .parse_filters(&std::env::var("RUST_LOG").unwrap_or_else(|_| level.to_owned()))
+            .try_init();
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("bslackin")
@@ -42,7 +47,22 @@ pub fn run() -> ExitCode {
         }
     };
     let json = cli.json;
-    match runtime.block_on(commands::dispatch(cli)) {
+    #[cfg(feature = "tui")]
+    let outcome = {
+        let is_tui = cli.command.is_none();
+        let run = std::panic::AssertUnwindSafe(|| runtime.block_on(commands::dispatch(cli)));
+        match std::panic::catch_unwind(run) {
+            Ok(outcome) => outcome,
+            Err(_) if is_tui => {
+                eprintln!("{}", crash::report());
+                return ExitCode::from(101);
+            }
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    };
+    #[cfg(not(feature = "tui"))]
+    let outcome = runtime.block_on(commands::dispatch(cli));
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let kind = e
@@ -52,6 +72,29 @@ pub fn run() -> ExitCode {
             ExitCode::from(exit_code(kind))
         }
     }
+}
+
+/// Log to `bslackin.log` in the state directory, if asked to log at all.
+#[cfg(feature = "tui")]
+fn log_to_file(verbose: u8) {
+    if verbose == 0 && std::env::var_os("RUST_LOG").is_none() {
+        return;
+    }
+    let Some(directory) = bslackin_config::state_dir() else {
+        return;
+    };
+    let file = std::fs::create_dir_all(&directory).and_then(|()| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(directory.join("bslackin.log"))
+    });
+    let Ok(file) = file else { return };
+    let level = if verbose > 1 { "debug" } else { "info" };
+    let _ = pretty_env_logger::formatted_builder()
+        .parse_filters(&std::env::var("RUST_LOG").unwrap_or_else(|_| level.to_owned()))
+        .target(pretty_env_logger::env_logger::Target::Pipe(Box::new(file)))
+        .try_init();
 }
 
 /// Exit codes are part of the interface; clap uses 2 for bad usage.
