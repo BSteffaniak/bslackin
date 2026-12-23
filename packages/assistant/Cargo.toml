@@ -1,0 +1,74 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The bslackin assistant: Bcode conversations with Slack tools"
+edition.workspace    = true
+keywords             = ["slack", "assistant", "bcode"]
+license.workspace    = true
+name                 = "bslackin_assistant"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bcode_bundled_plugins = { workspace = true, optional = true }
+bcode_session_bridge = { workspace = true }
+bcode_session_bridge_embedded = { workspace = true, optional = true }
+bcode_session_bridge_runtime = { workspace = true }
+bslackin_assistant_models = { workspace = true }
+bslackin_config = { workspace = true }
+bslackin_engine = { workspace = true }
+bslackin_secrets = { workspace = true }
+bslackin_tools = { workspace = true }
+log = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = [
+    "io-util",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
+# Only its `log` feature is used: Bcode reports through `tracing`, and
+# without a subscriber those events become `log` records in bslackin's log.
+tracing = { workspace = true, features = ["log"] }
+
+[dev-dependencies]
+bcode_tool = { workspace = true }
+# Its strict schema check: every tool input must pass it.
+bcode_openai_responses = { workspace = true }
+bslackin_client        = { workspace = true, features = ["testing"] }
+tempfile               = { workspace = true }
+tokio                  = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[package.metadata.cargo-machete]
+# `tracing` is enabled for its `log` feature, and `bcode_bundled_plugins` is
+# linked for its features; neither is called directly.
+ignored = ["bcode_bundled_plugins", "tracing"]
+
+[features]
+default = []
+
+# Host Bcode's daemon inside bslackin, for conversations without an installed Bcode.
+embedded-bcode = [
+    "bcode_bundled_plugins/static-bundled-openai-compatible-provider-plugin",
+    "bcode_bundled_plugins/static-bundled-plugins",
+    "dep:bcode_bundled_plugins",
+    "dep:bcode_session_bridge_embedded",
+    "tokio/rt-multi-thread",
+]
+
+fail-on-warnings = [
+    "bcode_bundled_plugins?/fail-on-warnings",
+    "bcode_session_bridge/fail-on-warnings",
+    "bcode_session_bridge_embedded?/fail-on-warnings",
+    "bcode_session_bridge_runtime/fail-on-warnings",
+    "bslackin_assistant_models/fail-on-warnings",
+    "bslackin_config/fail-on-warnings",
+    "bslackin_engine/fail-on-warnings",
+    "bslackin_secrets/fail-on-warnings",
+    "bslackin_tools/fail-on-warnings",
+]

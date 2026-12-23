@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "packages/assistant",
+    "packages/assistant/models",
     "packages/bcode_plugin",
     "packages/bslackin",
     "packages/cli",
@@ -24,6 +26,8 @@ version    = "0.1.0"
 
 [workspace.dependencies]
 # Internal
+bslackin_assistant        = { version = "0.1.0", default-features = false, path = "packages/assistant" }
+bslackin_assistant_models = { version = "0.1.0", default-features = false, path = "packages/assistant/models" }
 bslackin_cli              = { version = "0.1.0", default-features = false, path = "packages/cli" }
 bslackin_client           = { version = "0.1.0", default-features = false, path = "packages/client" }
 bslackin_client_models    = { version = "0.1.0", default-features = false, path = "packages/client/models" }

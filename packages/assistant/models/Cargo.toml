@@ -1,0 +1,22 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The contract between the bslackin TUI and its assistant"
+edition.workspace    = true
+keywords             = ["slack", "assistant"]
+license.workspace    = true
+name                 = "bslackin_assistant_models"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bslackin_engine = { workspace = true }
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+tokio           = { workspace = true, features = ["sync"] }
+
+[features]
+default = []
+
+fail-on-warnings = ["bslackin_engine/fail-on-warnings"]
