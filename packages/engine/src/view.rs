@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::directory::Directory;
+use crate::markup::{Block, Parser};
 use crate::text;
 
 /// A message.
@@ -49,6 +50,12 @@ pub struct MessageView {
     /// Link, in search results.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permalink: Option<String>,
+    /// The content, structured (not part of the JSON).
+    #[serde(skip)]
+    pub body: Vec<Block>,
+    /// The text as Slack stores it (not part of the JSON).
+    #[serde(skip)]
+    pub source: String,
 }
 
 /// A reaction.
@@ -58,6 +65,9 @@ pub struct ReactionView {
     pub name: String,
     /// How many.
     pub count: u64,
+    /// The signed-in user reacted with it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mine: bool,
 }
 
 /// A file.
@@ -73,6 +83,9 @@ pub struct FileView {
     /// Bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// A small version of an image (not part of the JSON).
+    #[serde(skip)]
+    pub thumbnail: Option<String>,
 }
 
 /// Messages, oldest first.
@@ -115,6 +128,9 @@ pub struct ChannelView {
     /// Member count.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<u64>,
+    /// The other person's ID, for direct messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
 }
 
 /// A person.
@@ -180,6 +196,7 @@ pub fn rfc3339(ts: &str) -> String {
 }
 
 pub fn message(message: &Message, channel: &str, name: &str, names: &Directory) -> MessageView {
+    let me = names.me.as_ref().map_or("", |me| me.user_id.as_str());
     let user = message.user.clone().or_else(|| message.bot_id.clone());
     let user_name = message
         .user
@@ -207,6 +224,7 @@ pub fn message(message: &Message, channel: &str, name: &str, names: &Directory) 
             .map(|r| ReactionView {
                 name: r.name.clone(),
                 count: r.count,
+                mine: r.users.iter().any(|u| u == me),
             })
             .collect(),
         files: message
@@ -217,9 +235,12 @@ pub fn message(message: &Message, channel: &str, name: &str, names: &Directory) 
                 name: f.name.clone().unwrap_or_default(),
                 mimetype: filled(f.mimetype.as_deref()),
                 size: f.size,
+                thumbnail: f.thumb_360.clone(),
             })
             .collect(),
         permalink: message.permalink.clone(),
+        body: Parser { names, me }.message(message),
+        source: message.text.clone(),
     }
 }
 
@@ -243,6 +264,7 @@ pub fn channel(conversation: &Conversation, label: String) -> ChannelView {
         member: conversation.is_member || conversation.is_im || conversation.is_mpim,
         topic: filled(conversation.topic.as_ref().map(|t| t.value.as_str())),
         members: conversation.num_members,
+        user: conversation.user.clone().filter(|_| conversation.is_im),
     }
 }
 

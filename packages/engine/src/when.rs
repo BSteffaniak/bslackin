@@ -1,10 +1,11 @@
-//! Times on the command line.
+//! Times as people write them.
 
-use bslackin_engine::EngineError;
+use crate::EngineError;
 use time::format_description::well_known::Rfc3339;
 use time::{Date, OffsetDateTime, macros::format_description};
 
 /// Seconds in `30m`, `2h`, `3d` or `1w`.
+#[must_use]
 pub fn duration(text: &str) -> Option<i64> {
     let unit = text.chars().last()?;
     let seconds = match unit {
@@ -22,6 +23,10 @@ pub fn duration(text: &str) -> Option<i64> {
 }
 
 /// A Slack timestamp for an age, date (UTC), RFC 3339 time or timestamp.
+///
+/// # Errors
+///
+/// * [`EngineError::Invalid`] if it is none of those
 pub fn timestamp(text: &str, now: i64) -> Result<String, EngineError> {
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     if text

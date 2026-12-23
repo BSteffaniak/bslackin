@@ -6,6 +6,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Slack from your terminal, for people and agents.
 ///
+/// Without a command, opens the terminal UI.
+///
 /// Conversations are named `#channel`, `@person`, by ID, or by Slack link.
 /// Messages are named by Slack link or `<channel>:<ts>` (the `ref` field in
 /// JSON output).
@@ -14,7 +16,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 /// by the write policy or unconfirmed, 5 not found, 6 rate limited or
 /// unreachable.
 #[derive(Debug, Parser)]
-#[command(name = "bslackin", version, about, arg_required_else_help = true)]
+#[command(name = "bslackin", version, about)]
 pub struct Cli {
     /// Profile to use (defaults to the configured default).
     #[arg(short, long, global = true, env = "BSLACKIN_PROFILE")]
@@ -25,9 +27,9 @@ pub struct Cli {
     /// Log more to stderr (-v, -vv).
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
-    /// The command.
+    /// The command; without one the terminal UI opens.
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 /// Commands.
@@ -62,6 +64,9 @@ pub enum Command {
         #[arg(long = "in", value_name = "CONVERSATION")]
         places: Vec<String>,
     },
+
+    /// Serve Slack tools to an AI client over MCP (stdin and stdout).
+    Mcp,
 
     /// Post a message.
     Send(SendArgs),
@@ -140,6 +145,9 @@ pub enum Command {
     Manifest,
     /// Print the configuration file's path.
     ConfigPath,
+    /// Print every key of the terminal UI, as `[keys]` in config.toml.
+    #[cfg(feature = "tui")]
+    Keys,
 }
 
 /// Flags of every write.
@@ -318,7 +326,7 @@ pub enum StatusCommand {
 }
 
 /// `login`.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub struct LoginArgs {
     /// The Slack app's client ID. A teammate who has set bslackin up can
     /// share theirs; it is not a secret.

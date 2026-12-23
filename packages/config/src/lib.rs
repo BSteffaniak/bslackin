@@ -82,6 +82,20 @@ pub fn cache_dir() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("bslackin"))
 }
 
+/// Where UI state and logs live: `BSLACKIN_STATE_DIR`, else
+/// `$XDG_STATE_HOME/bslackin`, else `~/.local/state/bslackin`.
+#[must_use]
+pub fn state_dir() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(dir) = set("BSLACKIN_STATE_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    set("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".local/state")))
+        .map(|dir| dir.join("bslackin"))
+}
+
 /// Load the configuration at the default path (missing file = empty config).
 ///
 /// # Errors

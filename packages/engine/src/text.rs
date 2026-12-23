@@ -59,10 +59,20 @@ fn reference(inner: &str, names: &dyn Names) -> String {
     }
 }
 
-fn unescape(text: &str) -> String {
+#[must_use]
+pub fn unescape(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
+}
+
+/// Whether a message notifies `me`, by name or through `@here` and such.
+#[must_use]
+pub fn mentions(text: &str, me: &str) -> bool {
+    mentioned(text).any(|id| id == me)
+        || ["<!here", "<!channel", "<!everyone"]
+            .iter()
+            .any(|word| text.contains(word))
 }
 
 /// User IDs mentioned in `text`.
@@ -106,7 +116,7 @@ pub fn source(message: &Message) -> String {
 }
 
 /// Every text in a block, in reading order.
-fn collect(value: &Value, out: &mut Vec<String>) {
+pub fn collect(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
         Value::Object(map) => {

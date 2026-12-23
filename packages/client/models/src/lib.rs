@@ -174,6 +174,8 @@ pub struct File {
     pub url_private: Option<String>,
     /// Authenticated download URL.
     pub url_private_download: Option<String>,
+    /// Address of a small version, for images. Needs the token.
+    pub thumb_360: Option<String>,
     /// The link in Slack.
     pub permalink: Option<String>,
 }

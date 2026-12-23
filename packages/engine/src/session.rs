@@ -252,7 +252,11 @@ impl Session {
     }
 
     /// Who is signed in, from the cache when known.
-    pub(crate) async fn me(&self) -> Result<Identity, EngineError> {
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError::Client`] if Slack refuses
+    pub async fn me(&self) -> Result<Identity, EngineError> {
         let known = self.directory.lock().await.me.clone();
         match known {
             Some(identity) => Ok(identity),

@@ -9,21 +9,25 @@
 //! that posts to Slack and therefore the only place the policy is enforced.
 
 mod auth;
+mod compose;
 mod directory;
 mod error;
 mod live;
 pub mod login;
+pub mod markup;
 pub mod policy;
 mod read;
 mod session;
 mod target;
 pub mod text;
 mod view;
+pub mod when;
 mod write;
 
+pub use bslackin_client::models::Identity;
 pub use error::{EngineError, ErrorKind};
 pub use live::{ListenOptions, LiveEvent, LiveSource, LiveUpdate};
-pub use read::{ChannelFilter, HistoryOptions, UnreadOptions};
+pub use read::{ChannelFilter, HistoryOptions, ReadState, UnreadOptions};
 pub use session::{Caller, Paths, Session, SessionOptions};
 pub use target::{MessageAt, Place, Target};
 pub use view::{

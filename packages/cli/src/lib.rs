@@ -11,7 +11,6 @@ mod args;
 mod commands;
 mod output;
 mod setup;
-mod when;
 
 use std::process::ExitCode;
 

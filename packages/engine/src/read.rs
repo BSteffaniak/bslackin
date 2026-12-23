@@ -8,12 +8,27 @@ use bslackin_client::models::{Conversation, File, Message};
 use crate::view::{
     self, ChannelView, HistoryView, SearchView, UnreadChannel, UnreadView, UserView,
 };
-use crate::{EngineError, MessageAt, Place, Session};
+use crate::{EngineError, MessageAt, Place, Session, text};
 
 /// Slack's recommended page size.
 const PAGE: usize = 200;
 /// Unread messages fetched per conversation.
 const UNREAD_PAGE: usize = 50;
+/// Largest thumbnail fetched, in bytes.
+const MAX_THUMBNAIL: usize = 8 * 1024 * 1024;
+
+/// How far a conversation has been read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadState {
+    /// The last read message's ts.
+    pub last_read: Option<String>,
+    /// Unread messages by others (at most one page is counted).
+    pub unread: usize,
+    /// There are more than `unread`.
+    pub more: bool,
+    /// How many of them mention the signed-in user or everyone.
+    pub mentions: usize,
+}
 
 /// Which messages to read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -298,28 +313,7 @@ impl Session {
         candidates.truncate(options.limit);
         result.checked = candidates.len();
         for candidate in candidates {
-            let details = self.client.conversation(&candidate.id).await?;
-            if details.unread_count_display == Some(0) {
-                continue;
-            }
-            // Without a cursor (never opened), nothing says what is unread.
-            let Some(last_read) = details.last_read else {
-                continue;
-            };
-            let query = HistoryQuery {
-                oldest: Some(last_read),
-                limit: UNREAD_PAGE,
-                ..HistoryQuery::default()
-            };
-            let page = self.client.history(&candidate.id, &query).await?;
-            let messages: Vec<_> = page
-                .items
-                .into_iter()
-                .rev()
-                .filter(|m| m.user.as_deref() != Some(&me))
-                .filter(|m| !is_membership(m))
-                .map(|m| (candidate.id.clone(), m))
-                .collect();
+            let (state, messages) = self.unread_in(&candidate.id, &me).await?;
             if messages.is_empty() {
                 continue;
             }
@@ -328,11 +322,90 @@ impl Session {
                 name: messages[0].channel_name.clone(),
                 id: candidate.id,
                 unread: messages.len(),
-                more: page.next_cursor.is_some(),
+                more: state.more,
                 messages,
             });
         }
         Ok(result)
+    }
+
+    /// What is new in a conversation since it was last read.
+    async fn unread_in(
+        &self,
+        channel: &str,
+        me: &str,
+    ) -> Result<(ReadState, Vec<(String, Message)>), EngineError> {
+        let details = self.client.conversation(channel).await?;
+        let mut state = ReadState {
+            last_read: details.last_read,
+            ..ReadState::default()
+        };
+        // Without a cursor (never opened), nothing says what is unread.
+        let Some(last_read) = state
+            .last_read
+            .clone()
+            .filter(|_| details.unread_count_display != Some(0))
+        else {
+            return Ok((state, Vec::new()));
+        };
+        let query = HistoryQuery {
+            oldest: Some(last_read),
+            limit: UNREAD_PAGE,
+            ..HistoryQuery::default()
+        };
+        let page = self.client.history(channel, &query).await?;
+        let messages: Vec<_> = page
+            .items
+            .into_iter()
+            .rev()
+            .filter(|m| m.user.as_deref() != Some(me))
+            .filter(|m| !is_membership(m))
+            .map(|m| (channel.to_owned(), m))
+            .collect();
+        state.unread = messages.len();
+        state.more = page.next_cursor.is_some();
+        state.mentions = messages
+            .iter()
+            .filter(|(_, m)| text::mentions(&m.text, me))
+            .count();
+        Ok((state, messages))
+    }
+
+    /// How much of a conversation is unread. Costs up to two requests.
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError`] if Slack refuses or cannot be reached
+    pub async fn read_state(&self, channel: &str) -> Result<ReadState, EngineError> {
+        let me = self.me().await?.user_id;
+        Ok(self.unread_in(channel, &me).await?.0)
+    }
+
+    /// Whether someone is active in Slack.
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError`] if Slack refuses or cannot be reached
+    pub async fn is_active(&self, user: &str) -> Result<bool, EngineError> {
+        Ok(self.client.is_active(user).await?)
+    }
+
+    /// Names of the workspace's own emoji.
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError`] if Slack refuses or cannot be reached
+    pub async fn custom_emoji(&self) -> Result<Vec<String>, EngineError> {
+        Ok(self.client.custom_emoji().await?)
+    }
+
+    /// A thumbnail Slack hosts.
+    ///
+    /// # Errors
+    ///
+    /// * [`EngineError`] if it is not on Slack, too large or unreachable
+    pub async fn thumbnail(&self, url: &str) -> Result<Vec<u8>, EngineError> {
+        Ok(self.client.fetch(url, MAX_THUMBNAIL).await?)
     }
 
     /// The link to a message.

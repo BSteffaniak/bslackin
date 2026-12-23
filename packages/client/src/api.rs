@@ -460,6 +460,47 @@ impl SlackClient {
         Ok(id.to_owned())
     }
 
+    /// Whether someone is active in Slack.
+    ///
+    /// # Errors
+    ///
+    /// * As [`SlackClient::call`]
+    pub async fn is_active(&self, user: &str) -> Result<bool, ClientError> {
+        let value = self.call("users.getPresence", &[("user", user)]).await?;
+        Ok(value["presence"].as_str() == Some("active"))
+    }
+
+    /// Names of the workspace's own emoji.
+    ///
+    /// # Errors
+    ///
+    /// * As [`SlackClient::call`]
+    pub async fn custom_emoji(&self) -> Result<Vec<String>, ClientError> {
+        let value = self.call("emoji.list", &[]).await?;
+        Ok(value["emoji"]
+            .as_object()
+            .map_or_else(Vec::new, |emoji| emoji.keys().cloned().collect()))
+    }
+
+    /// Something Slack hosts, up to `limit` bytes.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Protocol`] if it is larger
+    /// * As [`SlackClient::call`]
+    pub async fn fetch(&self, url: &str, limit: usize) -> Result<Vec<u8>, ClientError> {
+        let token = self.tokens.token().await?;
+        let mut response = self.http.download(url, &token).await?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| network(&e))? {
+            if bytes.len() + chunk.len() > limit {
+                return Err(ClientError::Protocol("the file is too large".to_owned()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
     /// Revoke the token.
     ///
     /// # Errors

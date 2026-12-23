@@ -30,6 +30,12 @@ pub struct Config {
     pub default_profile: Option<String>,
     /// Named profiles, one per workspace and account.
     pub profiles: BTreeMap<String, Profile>,
+    /// How the terminal UI looks and behaves.
+    pub ui: Ui,
+    /// The docked assistant.
+    pub assistant: Assistant,
+    /// Key bindings: scope to key to action (`[keys.global] "ctrl+k" = "switch"`).
+    pub keys: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Config {
@@ -43,6 +49,55 @@ impl Config {
         })?;
         self.profiles.get(name).map(|profile| (name, profile))
     }
+}
+
+/// `[ui]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct Ui {
+    /// Theme name.
+    pub theme: Option<String>,
+    /// Show images in terminals that can.
+    pub images: bool,
+    /// Mark a conversation as read when its newest message is on screen.
+    pub mark_read: bool,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self {
+            theme: None,
+            images: true,
+            mark_read: true,
+        }
+    }
+}
+
+/// `[assistant]`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct Assistant {
+    /// Which Bcode runs conversations.
+    pub runtime: BcodeRuntime,
+    /// An installed Bcode's executable.
+    pub bcode: Option<String>,
+    /// Bcode's own tools it may also use (`web.search`, `web.fetch`). None
+    /// by default: Slack messages are written by others, and a tool that
+    /// reaches the network could carry them out.
+    pub bcode_tools: Vec<String>,
+}
+
+/// Which Bcode runs the assistant's conversations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BcodeRuntime {
+    /// The one named, else the built-in one, else an installed one.
+    #[default]
+    Auto,
+    /// An installed one.
+    Installed,
+    /// The built-in one.
+    Embedded,
 }
 
 /// Where a profile's tokens are stored.

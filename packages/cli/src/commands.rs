@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use bslackin_config::Config;
 use bslackin_engine::{
     ChannelFilter, EngineError, HistoryOptions, ListenOptions, LiveUpdate, Paths, Place, Session,
-    SessionOptions, Target, UnreadOptions, Write, WriteOptions, login, now,
+    SessionOptions, Target, UnreadOptions, Write, WriteOptions, login, now, when,
 };
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use crate::args::{
     ChannelsArgs, Cli, Command, FilesCommand, Kind, RangeArgs, StatusCommand, UploadArgs, WriteArgs,
 };
-use crate::{output, setup, when};
+use crate::{output, setup};
 
 /// What every command needs.
 pub struct Context {
