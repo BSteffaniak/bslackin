@@ -2,6 +2,7 @@
 
 use bslackin_client::ClientError;
 use bslackin_config::ConfigError;
+use bslackin_hub::HubError;
 use bslackin_secrets::SecretError;
 
 /// What went wrong, for exit codes and machine-readable output.
@@ -48,6 +49,9 @@ pub enum EngineError {
     /// The configuration is unusable.
     #[error(transparent)]
     Config(#[from] ConfigError),
+    /// The team hub failed.
+    #[error(transparent)]
+    Hub(#[from] HubError),
     /// No usable sign-in.
     #[error("{0}")]
     NotSignedIn(String),
@@ -75,11 +79,14 @@ impl EngineError {
             Self::Client(ClientError::RateLimited { .. } | ClientError::Network(_)) => {
                 ErrorKind::Unavailable
             }
-            Self::NotSignedIn(_) => ErrorKind::Auth,
+            Self::Hub(HubError::Refused) | Self::NotSignedIn(_) => ErrorKind::Auth,
+            Self::Hub(HubError::Unavailable(_)) => ErrorKind::Unavailable,
             Self::Policy(_) => ErrorKind::Policy,
             Self::NotFound(_) => ErrorKind::NotFound,
-            Self::Invalid(_) => ErrorKind::Invalid,
-            Self::Client(_) | Self::Secret(_) | Self::Config(_) | Self::Io(_) => ErrorKind::Other,
+            Self::Hub(HubError::Address(_)) | Self::Invalid(_) => ErrorKind::Invalid,
+            Self::Client(_) | Self::Hub(_) | Self::Secret(_) | Self::Config(_) | Self::Io(_) => {
+                ErrorKind::Other
+            }
         }
     }
 }

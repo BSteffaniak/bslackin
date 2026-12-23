@@ -62,11 +62,19 @@ impl World {
     }
 
     fn session(&self, policy: Policy, caller: Caller) -> Session {
-        let profile = Profile {
+        self.open(caller, |profile| profile.policy = policy)
+    }
+
+    fn session_with(&self, change: impl FnOnce(&mut Profile)) -> Session {
+        self.open(Caller::Headless, change)
+    }
+
+    fn open(&self, caller: Caller, change: impl FnOnce(&mut Profile)) -> Session {
+        let mut profile = Profile {
             client_id: Some("1.2".into()),
-            policy,
             ..Profile::default()
         };
+        change(&mut profile);
         let mut options = SessionOptions::new(Paths {
             config: self.dir.path().join("config"),
             cache: self.dir.path().join("cache"),
@@ -387,6 +395,141 @@ async fn live_events_leave_out_other_peoples() {
     let (listened, texts) = tokio::join!(session.listen(&options, tx), read);
     listened.unwrap();
     assert_eq!(texts, ["shared", "for me"]);
+}
+
+/// Collect message texts until there are `count`.
+async fn texts(rx: &mut mpsc::Receiver<LiveUpdate>, count: usize) -> Vec<String> {
+    let mut texts = Vec::new();
+    while texts.len() < count {
+        if let LiveUpdate::Event(event) = next(rx).await {
+            texts.push(event.message.unwrap().text);
+        }
+    }
+    texts
+}
+
+fn listen(session: Session) -> mpsc::Receiver<LiveUpdate> {
+    let (tx, rx) = mpsc::channel(16);
+    tokio::spawn(async move { session.listen(&ListenOptions::default(), tx).await });
+    rx
+}
+
+#[tokio::test]
+async fn windows_share_one_connection_and_take_over_from_each_other() {
+    let world = World::new().await;
+    world
+        .store
+        .set("work", SecretKind::App, &Secret::new("xapp-1-A1-x"))
+        .unwrap();
+    let message = |text: &str| json!({ "type": "message", "channel": GENERAL, "user": ANN, "ts": "1.0", "text": text });
+    let opened = || world.fake.calls_to("apps.connections.open").len();
+
+    // The first connection ends without news.
+    world.fake.socket(vec![json!({ "type": "hello" })]);
+    let mut first = listen(world.reader());
+    let mut second = listen(world.reader());
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    world.fake.socket(vec![
+        json!({ "type": "hello" }),
+        event("E1", ME, &message("one")),
+    ]);
+    let (a, b) = tokio::join!(texts(&mut first, 1), texts(&mut second, 1));
+    assert_eq!((a, b), (vec!["one".to_owned()], vec!["one".to_owned()]));
+    #[cfg(unix)]
+    for entry in std::fs::read_dir(world.dir.path().join("cache")).unwrap() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let entry = entry.unwrap();
+        if entry.path().extension().is_some_and(|e| e == "hub") {
+            let mode = entry.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "holds a secret");
+        }
+    }
+
+    // Whichever of them has the connection, the other carries on alone.
+    drop(first);
+    world.fake.socket(vec![
+        json!({ "type": "hello" }),
+        event("E2", ME, &message("two")),
+    ]);
+    assert_eq!(texts(&mut second, 1).await, ["two"]);
+    assert!(opened() >= 2);
+}
+
+#[tokio::test]
+async fn a_hub_learns_who_joins_and_says_what_to_read() {
+    use bslackin_engine::hub::{Address, Devices, Hub};
+    use switchy_http::net::TcpListener;
+
+    let world = World::new().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let address = Address::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+    let devices = Devices::new(&world.dir.path().join("hub"));
+    let hub = Hub::team(&world.fake.base(), "xapp-1", address.clone(), devices);
+    let served = hub.clone();
+    tokio::spawn(async move { served.serve(&listener).await });
+
+    let own = "D0000000007";
+    world
+        .fake
+        .on("conversations.open", json!({ "channel": { "id": own } }));
+    world
+        .fake
+        .on("chat.postMessage", json!({ "channel": own, "ts": "5.0" }));
+    world.fake.on("chat.delete", json!({ "ok": true }));
+    let refused = world.writer().connect_hub(&address).await;
+    assert!(matches!(refused, Err(EngineError::Policy(_))));
+
+    // Slack reports the posted code to the hub.
+    let echo = async {
+        let posted = loop {
+            if let Some(call) = world.fake.calls_to("chat.postMessage").pop() {
+                break call;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let message = json!({ "type": "message", "channel": own, "user": ME, "ts": "5.0", "text": posted.args["text"] });
+        world
+            .fake
+            .socket(vec![json!({ "type": "hello" }), event("E1", ME, &message)]);
+        tokio::spawn(async move { hub.run().await });
+    };
+    let session = world.session(Policy::default(), Caller::Interactive);
+    let (connected, ()) = tokio::join!(session.connect_hub(&address), echo);
+    connected.unwrap();
+    assert_eq!(world.fake.calls_to("chat.delete")[0].args["ts"], "5.0");
+    let token = world.store.get("work", SecretKind::Hub).unwrap();
+    assert!(token.is_some());
+
+    // From now on live updates come through the hub.
+    world.fake.on(
+        "conversations.history",
+        json!({ "messages": [
+            { "ts": "7.0", "user": ANN, "text": "second" },
+            { "ts": "6.5", "user": ANN, "text": "not asked for" },
+            { "ts": "6.0", "user": ANN, "text": "first" },
+        ] }),
+    );
+    let session = world.session_with(|profile| profile.hub = Some(address.to_string()));
+    let mut rx = listen(session);
+    let message = |ts: &str| json!({ "type": "message", "channel": GENERAL, "user": ANN, "ts": ts, "text": "x" });
+    let gone = json!({ "type": "message", "subtype": "message_deleted", "channel": GENERAL, "deleted_ts": "4.0" });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    world.fake.socket(vec![
+        json!({ "type": "hello" }),
+        event("E2", ME, &message("6.0")),
+        event("E3", ME, &message("7.0")),
+        event("E4", ME, &gone),
+    ]);
+    assert_eq!(texts(&mut rx, 2).await, ["first", "second"]);
+    let LiveUpdate::Event(deleted) = next(&mut rx).await else {
+        panic!("not an event")
+    };
+    assert_eq!(deleted.event, "message_deleted");
+    assert_eq!(deleted.payload.unwrap()["deleted_ts"], "4.0");
+    let read = world.fake.calls_to("conversations.history");
+    assert_eq!(read.len(), 1, "read together");
+    assert_eq!(read[0].token.as_deref(), Some("xoxp-1"));
 }
 
 #[tokio::test]

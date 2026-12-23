@@ -225,7 +225,7 @@ impl std::fmt::Debug for OAuthTokens {
 }
 
 /// A live event.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
     /// Slack's delivery ID.
     pub id: String,
@@ -236,6 +236,8 @@ pub struct Event {
     /// One user the event was authorized for. An app shared by several people
     /// delivers everyone's events on one stream.
     pub authorized_user: Option<String>,
+    /// Asks Slack for everyone else it was authorized for.
+    pub context: Option<String>,
     /// The event object as Slack sent it.
     pub payload: Value,
 }

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use switchy_http::net::TcpListener;
@@ -195,7 +196,6 @@ impl FakeSlack {
             Ok(upgrade) => upgrade,
             Err(response) => return response.into(),
         };
-        let script = self.lock().sockets.pop_front();
         let fake = self.clone();
         Reply::Upgrade {
             upgrade,
@@ -204,10 +204,19 @@ impl FakeSlack {
             max_message: 1 << 20,
             on_upgrade: Box::new(move |mut socket| {
                 Box::pin(async move {
-                    let Some(script) = script else {
-                        // Nothing scripted: stay open and silent.
-                        while socket.next().await.is_some() {}
-                        return;
+                    // Silent until something is scripted.
+                    let script = loop {
+                        let script = fake.lock().sockets.pop_front();
+                        if let Some(script) = script {
+                            break script;
+                        }
+                        tokio::select! {
+                            received = socket.next() => match received {
+                                Some(Ok(_)) => {}
+                                _ => return,
+                            },
+                            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                        }
                     };
                     for message in script {
                         let wants_ack = message.get("envelope_id").is_some();
@@ -260,6 +269,7 @@ pub fn event(id: &str, user: &str, event: &Value) -> Value {
         "payload": {
             "event_id": id,
             "event": event,
+            "event_context": format!("context-{id}"),
             "authorizations": [{ "user_id": user }],
         },
     })

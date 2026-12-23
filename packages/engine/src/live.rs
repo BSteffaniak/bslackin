@@ -1,17 +1,14 @@
-//! Live events: Socket Mode when possible, else polling.
+//! Live events: a shared connection or the team's hub, else polling.
 
 use std::collections::BTreeSet;
-use std::fs::{File, TryLockError};
 use std::time::Duration;
 
 use bslackin_client::models::{Event, Message};
-use bslackin_client::socket::{self, SocketUpdate};
 use bslackin_client::{ClientError, HistoryQuery};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::session::key;
 use crate::{EngineError, MessageView, Place, Session, now};
 
 /// Polling stays under Slack's 50 history requests a minute.
@@ -22,7 +19,7 @@ const POLL_MIN: Duration = Duration::from_secs(4);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LiveSource {
-    /// Socket Mode: immediate, everything.
+    /// Slack sends them: immediate, everything.
     Socket,
     /// Polling: new messages only, some seconds late.
     Polling,
@@ -31,8 +28,16 @@ pub enum LiveSource {
 /// What to listen to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListenOptions {
-    /// Only these conversations; empty for all (Socket Mode only).
+    /// Only these conversations; empty for all (not when polling).
     pub places: Vec<Place>,
+}
+
+impl ListenOptions {
+    /// Whether something in `channel` is wanted.
+    pub(crate) fn wants(&self, channel: Option<&str>) -> bool {
+        let ids: BTreeSet<&str> = self.places.iter().filter_map(|p| p.id.as_deref()).collect();
+        self.places.is_empty() || channel.is_some_and(|c| ids.contains(c))
+    }
 }
 
 /// Something that happened.
@@ -65,39 +70,31 @@ pub enum LiveUpdate {
     Event(Box<LiveEvent>),
 }
 
-/// The app an app-level token belongs to: `xapp-1-<app ID>-…`.
-fn app_of(token: &str) -> &str {
-    token.split('-').nth(2).unwrap_or(token)
-}
-
 impl Session {
     /// Listen until `updates` is dropped.
     ///
-    /// Slack gives each event to only one of an app's connections, so a
-    /// single process per app holds the socket; others poll.
+    /// Events come from the team's hub when the profile has one, else from a
+    /// connection shared by every bslackin process on this computer. Without
+    /// either, the named conversations are polled.
     ///
     /// # Errors
     ///
     /// * [`EngineError::Invalid`] if polling is needed but no conversation
     ///   was named
+    /// * [`EngineError::Hub`] if the team's hub does not know this computer
     /// * [`EngineError::Client`] if Slack refuses
     pub async fn listen(
         &self,
         options: &ListenOptions,
         updates: mpsc::Sender<LiveUpdate>,
     ) -> Result<(), EngineError> {
-        let why = match self.app_token()? {
-            None => "there is no app-level token (`bslackin login --app-token` adds one)",
-            Some(token) => {
-                let path = self.paths.lock(&key(app_of(token.expose())));
-                match claim(&path)? {
-                    Some(_lock) => {
-                        return Box::pin(self.stream(token.expose(), options, updates)).await;
-                    }
-                    None => "another bslackin process holds the live connection",
-                }
-            }
-        };
+        if let Some(address) = &self.hub {
+            return Box::pin(self.listen_to_team(address, options, updates)).await;
+        }
+        if let Some(token) = self.app_token()? {
+            return Box::pin(self.listen_shared(token.expose(), options, updates)).await;
+        }
+        let why = "there is no app-level token (`bslackin login --app-token` adds one)";
         if options.places.is_empty() {
             return Err(EngineError::Invalid(format!(
                 "{why}, so name the conversations to poll with --in"
@@ -107,55 +104,9 @@ impl Session {
         self.poll(options, updates).await
     }
 
-    async fn stream(
-        &self,
-        token: &str,
-        options: &ListenOptions,
-        updates: mpsc::Sender<LiveUpdate>,
-    ) -> Result<(), EngineError> {
-        let me = self.me().await?.user_id;
-        let wanted: BTreeSet<&str> = options
-            .places
-            .iter()
-            .filter_map(|p| p.id.as_deref())
-            .collect();
-        let (tx, mut rx) = mpsc::channel(256);
-        let translate = async {
-            loop {
-                // On a quiet connection only this notices the reader leaving.
-                let received = tokio::select! {
-                    () = updates.closed() => break,
-                    received = rx.recv() => received,
-                };
-                let Some(update) = received else { break };
-                let update = match update {
-                    SocketUpdate::Connected => LiveUpdate::Connected(LiveSource::Socket),
-                    SocketUpdate::Disconnected(why) => LiveUpdate::Disconnected(why),
-                    SocketUpdate::Event(event) => {
-                        let place = event.channel.as_deref();
-                        if !(wanted.is_empty() || place.is_some_and(|c| wanted.contains(c)))
-                            || !self.is_mine(&event, &me).await?
-                        {
-                            continue;
-                        }
-                        LiveUpdate::Event(Box::new(self.live_event(event).await?))
-                    }
-                };
-                if updates.send(update).await.is_err() {
-                    break;
-                }
-            }
-            drop(rx);
-            Ok::<_, EngineError>(())
-        };
-        let (listened, translated) = tokio::join!(socket::listen(&self.base, token, tx), translate);
-        translated?;
-        Ok(listened?)
-    }
-
     /// Whether the signed-in user may see an event. An app several people
     /// installed delivers all their events, including others' DMs.
-    async fn is_mine(&self, event: &Event, me: &str) -> Result<bool, EngineError> {
+    pub(crate) async fn is_mine(&self, event: &Event, me: &str) -> Result<bool, EngineError> {
         if event.authorized_user.as_deref() == Some(me) {
             return Ok(true);
         }
@@ -165,7 +116,7 @@ impl Session {
         Ok(self.directory().await?.conversations.contains_key(channel))
     }
 
-    async fn live_event(&self, event: Event) -> Result<LiveEvent, EngineError> {
+    pub(crate) async fn live_event(&self, event: Event) -> Result<LiveEvent, EngineError> {
         let subtype = event.payload["subtype"].as_str();
         let (kind, source) = match (event.kind.as_str(), subtype) {
             ("message", Some(kind @ "message_changed")) => (kind, Some(&event.payload["message"])),
@@ -285,19 +236,5 @@ impl Session {
                 () = tokio::time::sleep(pause) => {}
             }
         }
-    }
-}
-
-/// Take the lock file, or `None` if another process has it.
-fn claim(path: &std::path::Path) -> Result<Option<File>, EngineError> {
-    let failed = |e: std::io::Error| EngineError::Io(format!("{}: {e}", path.display()));
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(failed)?;
-    }
-    let file = File::create(path).map_err(failed)?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(e)) => Err(failed(e)),
     }
 }

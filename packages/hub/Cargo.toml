@@ -1,0 +1,43 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Shares one Slack live connection between bslackin windows, agents and teammates"
+edition.workspace    = true
+keywords             = ["slack", "events", "websocket"]
+license.workspace    = true
+name                 = "bslackin_hub"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+base64 = { workspace = true }
+bslackin_client = { workspace = true }
+getrandom = { workspace = true, features = ["std"] }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+switchy_http = { workspace = true, features = [
+    "json",
+    "native",
+    "net-tokio",
+    "server",
+] }
+switchy_http_wire = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+bslackin_client = { workspace = true, features = ["testing"] }
+tempfile        = { workspace = true }
+tokio           = { workspace = true, features = ["rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bslackin_client/fail-on-warnings",
+    "switchy_http/fail-on-warnings",
+    "switchy_http_wire/fail-on-warnings",
+]

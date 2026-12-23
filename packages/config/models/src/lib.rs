@@ -123,6 +123,8 @@ pub struct Profile {
     pub user: Option<String>,
     /// The Slack app's client ID. Not a secret: teammates can share it.
     pub client_id: Option<String>,
+    /// The team hub that live updates come from.
+    pub hub: Option<String>,
     /// Where tokens are stored.
     pub secret_store: SecretBackend,
     /// What headless callers may write.

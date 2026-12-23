@@ -4652,6 +4652,7 @@ name = "bslackin_cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bmux_clipboard",
  "bslackin_app",
  "bslackin_config",
  "bslackin_engine",
@@ -4659,8 +4660,10 @@ dependencies = [
  "bslackin_secrets",
  "clap",
  "pretty_env_logger",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
+ "switchy_http",
  "tempfile",
  "time",
  "tokio",
@@ -4715,15 +4718,35 @@ dependencies = [
  "base64 0.22.1",
  "bslackin_client",
  "bslackin_config",
+ "bslackin_hub",
  "bslackin_secrets",
  "getrandom 0.3.4",
  "log",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "switchy_http",
  "tempfile",
  "thiserror 2.0.21",
  "time",
+ "tokio",
+]
+
+[[package]]
+name = "bslackin_hub"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bslackin_client",
+ "getrandom 0.3.4",
+ "log",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "switchy_http",
+ "switchy_http_wire",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

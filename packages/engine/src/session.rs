@@ -59,6 +59,11 @@ impl Paths {
         self.cache.join(format!("{key}.json"))
     }
 
+    /// Where the process holding the live connection says how to share it.
+    pub(crate) fn hub(&self, key: &str) -> PathBuf {
+        self.cache.join(format!("{key}.hub"))
+    }
+
     pub(crate) fn lock(&self, key: &str) -> PathBuf {
         self.cache.join(format!("{key}.lock"))
     }
@@ -125,8 +130,9 @@ pub struct Session {
     pub(crate) base: String,
     pub(crate) policy: Policy,
     pub(crate) caller: Caller,
+    pub(crate) hub: Option<String>,
     name: String,
-    store: Arc<dyn SecretStore>,
+    pub(crate) store: Arc<dyn SecretStore>,
     cache: PathBuf,
     directory: Mutex<Directory>,
 }
@@ -227,6 +233,7 @@ impl Session {
             store,
             name: name.to_owned(),
             policy: profile.policy.clone(),
+            hub: profile.hub.clone(),
             caller: options.caller,
             base: options.base,
             paths: options.paths,
@@ -252,6 +259,12 @@ impl Session {
     /// * [`EngineError::Secret`] if the store fails
     pub fn app_token(&self) -> Result<Option<bslackin_secrets::Secret>, EngineError> {
         Ok(self.store.get(&self.name, SecretKind::App)?)
+    }
+
+    /// Whether live updates are set up, as opposed to polling.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.hub.is_some() || !matches!(self.app_token(), Ok(None))
     }
 
     /// Ask Slack who is signed in.

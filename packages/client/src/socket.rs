@@ -3,7 +3,7 @@
 //! Slack sends each event to only one of an app's open connections, so only
 //! one process per app should listen.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -84,6 +84,42 @@ pub async fn check(base: &str, app_token: &str) -> Result<(), ClientError> {
         .call("apps.connections.open", Some(app_token), &[])
         .await
         .map(drop)
+}
+
+/// Everyone who may see an event, by the context it came with. Needs the
+/// app-level scope `authorizations:read`.
+///
+/// # Errors
+///
+/// * [`ClientError`] if Slack refuses or cannot be reached
+pub async fn authorized_users(
+    base: &str,
+    app_token: &str,
+    context: &str,
+) -> Result<BTreeSet<String>, ClientError> {
+    let http = Http::new(base)?;
+    let mut users = BTreeSet::new();
+    let mut cursor = String::new();
+    loop {
+        let mut args = vec![("event_context", context), ("limit", "200")];
+        if !cursor.is_empty() {
+            args.push(("cursor", &cursor));
+        }
+        let page = http
+            .call("apps.event.authorizations.list", Some(app_token), &args)
+            .await?;
+        let found = page["authorizations"].as_array().into_iter().flatten();
+        users.extend(
+            found
+                .filter_map(|a| a["user_id"].as_str())
+                .map(str::to_owned),
+        );
+        let next = page["response_metadata"]["next_cursor"].as_str();
+        match next {
+            Some(next) if !next.is_empty() && next != cursor => next.clone_into(&mut cursor),
+            _ => return Ok(users),
+        }
+    }
 }
 
 /// One connection, until it ends. Returns why.
@@ -189,6 +225,7 @@ fn parse(envelope: &Value) -> Option<Event> {
         authorized_user: payload["authorizations"][0]["user_id"]
             .as_str()
             .map(str::to_owned),
+        context: payload["event_context"].as_str().map(str::to_owned),
         payload: event.clone(),
     })
 }

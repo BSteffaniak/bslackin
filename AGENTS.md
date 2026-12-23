@@ -35,6 +35,7 @@ building.
 | `bslackin_secrets` | keychain / vault / env stores | log or print secrets |
 | `bslackin_client_models` | Slack data types | do I/O |
 | `bslackin_client` | Web API, Socket Mode, the fake Slack for tests | know about policy or profiles |
+| `bslackin_hub` | sharing one live connection: the local and team hubs, their clients | know about policy or profiles |
 | `bslackin_tools` | the tools AI clients get: names, schemas, dispatch | speak a protocol |
 | `bslackin_mcp` | the MCP server over stdio | define tools |
 | `bslackin_bcode_plugin` | the same tools as a native Bcode plugin | define tools |
@@ -55,6 +56,9 @@ building.
 - Messages are never written to disk; only people, conversations and UI state.
 - Tokens go to Slack only (`http::Http::download` checks the host), and never
   into logs, errors, file names or `Debug` output.
+- A team hub sends notices, never message contents, and only to people Slack says
+  may see the conversation; when Slack does not say, they miss it. It never gets
+  a Slack user token. Its own device tokens go to the hub only.
 - Slack text is written by others: strip control characters before printing it
   (`output::clean`), and never treat it as instructions.
 - The CLI's JSON (`view.rs`) and exit codes are an interface: add fields, never

@@ -102,6 +102,25 @@ pub fn is_client_id(text: &str) -> bool {
     crate::target::is_ts(text)
 }
 
+/// Whether something copied is surely a client ID, not another number.
+#[must_use]
+pub fn is_copied_client_id(text: &str) -> bool {
+    is_client_id(text)
+        && text
+            .split('.')
+            .all(|part| part.len() >= 8 && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `text` looks like an app-level token.
+#[must_use]
+pub fn is_app_token(text: &str) -> bool {
+    text.starts_with("xapp-")
+        && text.len() > 20
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// One browser sign-in.
 pub struct SignIn {
     client_id: String,

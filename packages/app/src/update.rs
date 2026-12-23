@@ -187,8 +187,9 @@ impl App {
             Msg::LiveEnded(why) => {
                 log::info!("no live events: {why}");
                 self.live = Live::Polling;
-                let no_token = matches!(self.session.app_token(), Ok(None));
-                if no_token && !self.store.file.live_hint {
+                if self.session.is_live() {
+                    self.toast(Tone::Warning, format!("No live updates: {why}"));
+                } else if !self.store.file.live_hint {
                     self.store.change(|file| file.live_hint = true);
                     self.toast(
                         Tone::Info,

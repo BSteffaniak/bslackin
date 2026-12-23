@@ -11,6 +11,7 @@ members = [
     "packages/config",
     "packages/config/models",
     "packages/engine",
+    "packages/hub",
     "packages/mcp",
     "packages/secrets",
     "packages/theme",
@@ -37,6 +38,7 @@ bslackin_client_models    = { version = "0.1.0", default-features = false, path 
 bslackin_config           = { version = "0.1.0", default-features = false, path = "packages/config" }
 bslackin_config_models    = { version = "0.1.0", default-features = false, path = "packages/config/models" }
 bslackin_engine           = { version = "0.1.0", default-features = false, path = "packages/engine" }
+bslackin_hub              = { version = "0.1.0", default-features = false, path = "packages/hub" }
 bslackin_mcp              = { version = "0.1.0", default-features = false, path = "packages/mcp" }
 bslackin_secrets          = { version = "0.1.0", default-features = false, path = "packages/secrets" }
 bslackin_theme            = { version = "0.1.0", default-features = false, path = "packages/theme" }
@@ -92,6 +94,7 @@ image = { version = "0.25.8", default-features = false, features = [
 keyring = { version = "4.2.0", default-features = true }
 log = { version = "0.4.35", default-features = false }
 pretty_env_logger = { version = "0.6.0", default-features = false }
+rustix = { version = "1.1.6", default-features = false }
 schemars = { version = "1.2.1", default-features = false, features = [
     "derive",
     "std",

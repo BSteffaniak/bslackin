@@ -4,8 +4,8 @@
 
 //! Secret storage for `bslackin` profiles.
 //!
-//! Each profile stores its user token and optional app-level token in one
-//! backend:
+//! Each profile stores its user token, and optionally an app-level token and a
+//! team hub's token, in one backend:
 //!
 //! * [`KeychainStore`]: the OS credential store (service `bslackin`,
 //!   account `<profile>/<kind>`).
@@ -34,11 +34,13 @@ pub enum SecretKind {
     User,
     /// The app-level token (`xapp-`), for live events.
     App,
+    /// What a team hub knows this computer by.
+    Hub,
 }
 
 impl SecretKind {
     /// Every kind.
-    pub const ALL: [Self; 2] = [Self::User, Self::App];
+    pub const ALL: [Self; 3] = [Self::User, Self::App, Self::Hub];
 
     /// Stable storage name.
     #[must_use]
@@ -46,6 +48,7 @@ impl SecretKind {
         match self {
             Self::User => "user-token",
             Self::App => "app-token",
+            Self::Hub => "hub-token",
         }
     }
 
@@ -55,6 +58,7 @@ impl SecretKind {
         match self {
             Self::User => "BSLACKIN_USER_TOKEN",
             Self::App => "BSLACKIN_APP_TOKEN",
+            Self::Hub => "BSLACKIN_HUB_TOKEN",
         }
     }
 }
