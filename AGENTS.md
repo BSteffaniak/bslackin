@@ -35,6 +35,12 @@ building.
 | `bslackin_secrets` | keychain / vault / env stores | log or print secrets |
 | `bslackin_client_models` | Slack data types | do I/O |
 | `bslackin_client` | Web API, Socket Mode, the fake Slack for tests | know about policy or profiles |
+| `bslackin_tools` | the tools AI clients get: names, schemas, dispatch | speak a protocol |
+| `bslackin_mcp` | the MCP server over stdio | define tools |
+| `bslackin_bcode_plugin` | the same tools as a native Bcode plugin | define tools |
+| `bslackin_assistant(_models)` | the assistant's Bcode bridge | write to Slack: it asks the UI |
+| `bslackin_theme` | colors | know about Slack |
+| `bslackin_app` | the terminal UI | await Slack in `update` or `view` |
 | `bslackin_engine` | sessions, sign-in, lookups, reads, writes, policy, live events | render anything |
 | `bslackin_cli` | clap, dispatch, output | contain logic another surface needs |
 | `bslackin` | `main()` only | anything else |
@@ -44,6 +50,8 @@ building.
   client's writing methods.
 - Profiles start read-only for headless callers. Loosening a policy takes a
   person at a terminal.
+- The assistant's writes always open a confirmation showing exactly what will
+  be sent, whatever the policy says.
 - Messages are never written to disk; only people, conversations and UI state.
 - Tokens go to Slack only (`http::Http::download` checks the host), and never
   into logs, errors, file names or `Debug` output.
@@ -74,6 +82,13 @@ Every crate root starts with:
 
 Tests use `bslackin_client::testing::FakeSlack`, a local HTTP and WebSocket
 server. Tests NEVER contact Slack or post to a real workspace.
+
+UI tests drive the whole app with BMUX's `ProgramHarness`
+(`packages/app/src/tests.rs`). To look at the frames, run them with
+`BSLACKIN_FRAMES=<directory>`, which writes each one as HTML.
+
+Always build the whole workspace: selecting single packages changes their
+features and rebuilds Bcode.
 
 ## Required Checks
 
