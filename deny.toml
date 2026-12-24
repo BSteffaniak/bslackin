@@ -3,8 +3,9 @@ db-path = "~/.cargo/advisory-db"
 # No fixed release fits what depends on these; revisit whenever Bcode, sshenv
 # or `age` is bumped.
 ignore = [
-    # From `age`, which sshenv_vault uses to encrypt the optional token vault.
-    { id = "RUSTSEC-2023-0071", reason = "timing leak; keys are only used locally to open the user's own vault, so there is no remote oracle" },
+    # From `age`, which sshenv_vault uses to encrypt the optional token vault, and
+    # Bcode's auth broker.
+    { id = "RUSTSEC-2023-0071", reason = "timing leak; the vault's keys are only used locally, and the broker signs only for a user who set one up" },
     { id = "RUSTSEC-2026-0387", reason = "timing leak; as above" },
     { id = "RUSTSEC-2026-0620", reason = "4.x only selects the affected AVX-512 backend on nightly compilers; the flake pins stable" },
     # From the Bcode built in for the assistant.
@@ -27,7 +28,6 @@ ignore = [
     { id = "RUSTSEC-2026-0547", reason = "zip 8: no other archive is opened with it" },
     { id = "RUSTSEC-2026-0548", reason = "zip 8: no other archive is opened with it" },
     # Others.
-    { id = "RUSTSEC-2026-0459", reason = "SQLite: Bcode opens only its own databases, in the user's state directory" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; Bcode and bslackin both use it" },
 ]
 version = 2
